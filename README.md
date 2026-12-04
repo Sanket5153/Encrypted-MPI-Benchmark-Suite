@@ -1,5 +1,7 @@
 # Encrypted MPI Benchmark Suite (EMBS)
 
+**Project creator and maintainer:** [Sanket Shivaji Thakare](https://github.com/Sanket5153)
+
 Development candidate v0.1.0 — target-system validation pending. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
 ## Quick start
