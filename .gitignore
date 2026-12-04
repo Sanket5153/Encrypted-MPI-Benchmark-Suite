@@ -1,0 +1,7 @@
+/bin/
+/results/
+/config/local.json
+__pycache__/
+*.log
+*.csv
+*.png

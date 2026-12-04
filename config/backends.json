@@ -1,0 +1,29 @@
+{
+  "baseline": {
+    "directory": "01_Baseline"
+  },
+  "boringssl": {
+    "directory": "02_BoringSSL",
+    "crypto": "crypto/boringssl-master/build/crypto",
+    "library": "libcrypto.so",
+    "option": "libboringssl"
+  },
+  "openssl": {
+    "directory": "03_OpenSSL",
+    "crypto": "crypto/openssl_install/lib",
+    "library": "libcrypto.so",
+    "option": "libopenssl"
+  },
+  "libsodium": {
+    "directory": "04_Libsodium",
+    "crypto": "crypto/libsodium_install/lib",
+    "library": "libsodium.so",
+    "option": "libsodium"
+  },
+  "cryptopp": {
+    "directory": "05_CryptoPP",
+    "crypto": "crypto/cryptopp_install/lib",
+    "library": "libcryptopp.so",
+    "option": "libcryptopp"
+  }
+}

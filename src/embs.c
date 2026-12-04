@@ -1,0 +1,54 @@
+/* EMBS: blocking contiguous byte communication, synthetic payloads only. */
+#include <mpi.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef SECURE_MPI
+extern void init_crypto(void);
+#define SEND MPI_SEC_Send
+#define RECV MPI_SEC_Recv
+#else
+#define SEND MPI_Send
+#define RECV MPI_Recv
+#endif
+static void ck(int rc){if(rc!=MPI_SUCCESS)MPI_Abort(MPI_COMM_WORLD,1);}
+static unsigned char pat(int i,int r,int j){return (unsigned char)(31u*i+17u*r+13u*j+7u);}
+static void fill(unsigned char *p,int n,int r,int j){for(int i=0;i<n;i++)p[i]=pat(i,r,j);}
+static void check(unsigned char *p,int n,int r,int j){for(int i=0;i<n;i++)if(p[i]!=pat(i,r,j)){fprintf(stderr,"DATA MISMATCH at %d\n",i);MPI_Abort(MPI_COMM_WORLD,2);}}
+static void exchange(int rank,int peer,unsigned char *s,unsigned char *r,int n){
+ MPI_Status st;
+ if(rank%2==0){ck(SEND(s,n,MPI_BYTE,peer,10,MPI_COMM_WORLD));ck(RECV(r,n,MPI_BYTE,peer,11,MPI_COMM_WORLD,&st));}
+ else{ck(RECV(r,n,MPI_BYTE,peer,10,MPI_COMM_WORLD,&st));ck(SEND(s,n,MPI_BYTE,peer,11,MPI_COMM_WORLD));}
+}
+int main(int argc,char **argv){
+ int rank,p,n,w,it,peer;double t,elapsed,maxelapsed;
+ MPI_Init(&argc,&argv);MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&p);
+ if(argc!=5){if(!rank)fprintf(stderr,"usage: embs verify|pingpong|bandwidth|multipair bytes warmups iterations\n");MPI_Finalize();return 1;}
+ const char *test=argv[1];n=atoi(argv[2]);w=atoi(argv[3]);it=atoi(argv[4]);
+ int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");
+ if((!verify&&!bw&&!multi&&strcmp(test,"pingpong"))||n<1||n>1048576||w<0||it<1||p<2||p%2||(!multi&&p!=2)){MPI_Finalize();return 2;}
+ peer=rank^1;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ unsigned char *s=malloc(n),*r=malloc(n);if(!s||!r)MPI_Abort(MPI_COMM_WORLD,3);
+ for(int j=0;j<3;j++){fill(s,n,rank,j);memset(r,0,n);exchange(rank,peer,s,r,n);check(r,n,peer,j);}
+ ck(MPI_Barrier(MPI_COMM_WORLD));
+ if(verify){if(!rank)printf("EMBS_PASS,%d\n",n);free(s);free(r);MPI_Finalize();return 0;}
+ fill(s,n,rank,7);MPI_Status st;
+ for(int phase=0;phase<2;phase++){
+  int loops=phase?it:w;ck(MPI_Barrier(MPI_COMM_WORLD));t=MPI_Wtime();
+  for(int j=0;j<loops;j++){
+   if(bw){if(!rank)ck(SEND(s,n,MPI_BYTE,1,10,MPI_COMM_WORLD));else ck(RECV(r,n,MPI_BYTE,0,10,MPI_COMM_WORLD,&st));}
+   else exchange(rank,peer,s,r,n);
+  }
+  if(bw){int ack=1;if(rank)ck(MPI_Send(&ack,1,MPI_INT,0,12,MPI_COMM_WORLD));else ck(MPI_Recv(&ack,1,MPI_INT,1,12,MPI_COMM_WORLD,&st));}
+  elapsed=MPI_Wtime()-t;
+ }
+ ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+ if(!bw||rank)check(r,n,peer,7);
+ fill(s,n,rank,9);exchange(rank,peer,s,r,n);check(r,n,peer,9);
+ ck(MPI_Barrier(MPI_COMM_WORLD));
+ if(!rank){double msgs=(double)it*(bw?1:p);printf("EMBS_RESULT,%s,%d,%d,%d,%.9f,%.6f,%.6f\n",test,p,n,it,maxelapsed,maxelapsed*1e6/(it*(bw?1:2)),msgs*n/maxelapsed/1e6);}
+ free(s);free(r);MPI_Finalize();return 0;
+}

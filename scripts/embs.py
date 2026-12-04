@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Local-only EMBS runner. Python 3.9+, no third-party dependencies."""
+import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+BACKENDS=json.loads((ROOT/'config/backends.json').read_text())
+def run(cmd,env,log,timeout=180):
+    with log.open('a') as f:
+        f.write('\n$ '+repr([str(x) for x in cmd])+'\n');f.flush()
+        try:
+            p=subprocess.run([str(x) for x in cmd],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            f.write(str(e.stdout or ''));raise
+        f.write(p.stdout)
+    if p.returncode:raise RuntimeError(f'exit {p.returncode}: {cmd[0]}')
+    return p.stdout
+def environment(base,b):
+    prefix=(base/b['directory']).resolve();mpi=prefix/'install'
+    crypto=prefix/b['crypto'] if 'crypto' in b else None
+    env=os.environ.copy()
+    for k in list(env):
+        if k.startswith(('MV2_','HYDRA_','MPICH_','OMPI_','I_MPI_')) or k in ('LD_PRELOAD','LD_AUDIT','CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH','LIBRARY_PATH','OPENSSL_ia32cap','MPI_HOME','OPENSSL_HOME','BORINGSSL_HOME','SODIUM_HOME','CRYPTOPP_HOME'):env.pop(k,None)
+    env.update(PATH=str(mpi/'bin')+':/usr/bin:/bin',LD_LIBRARY_PATH=str(mpi/'lib')+(':'+str(crypto) if crypto else ''),MV2_USE_SHARED_MEM='1',MV2_ENABLE_AFFINITY='1')
+    return mpi,crypto,env
+def linkage(path,lib,directory,env,log):
+    out=run(['ldd',path],env,log)
+    if 'not found' in out:raise RuntimeError('missing shared library')
+    for line in out.splitlines():
+        parts=line.split()
+        if len(parts)>2 and parts[0].startswith(lib) and parts[1]=='=>':
+            if pathlib.Path(parts[2]).resolve().parent==directory.resolve():return
+    raise RuntimeError('incorrect/missing '+lib+' for '+str(path))
+def build(base,name,b,mode,log):
+    mpi,crypto,env=environment(base,b)
+    info=run([mpi/'bin/mpiname','-a'],env,log)
+    if 'MVAPICH2 2.3' not in info:raise RuntimeError('expected MVAPICH2 2.3')
+    if crypto and '--with-enc-lib='+b['option'] not in info:raise RuntimeError('backend configure mismatch')
+    lib=mpi/'lib/libmpi.so'
+    if 'not found' in run(['ldd',lib],env,log):raise RuntimeError('missing MPI dependency')
+    if crypto:linkage(lib,b['library'],crypto,env,log)
+    syms=run(['nm','-D','--defined-only',lib],env,log)
+    symbols={s.split()[-1] for s in syms.splitlines() if s.split()}
+    if crypto and not {'MPI_SEC_Send','MPI_SEC_Recv','init_crypto'}<=symbols:raise RuntimeError('missing secure API')
+    if not crypto and any(s.startswith('MPI_SEC_') for s in symbols):raise RuntimeError('baseline contains secure APIs')
+    exe=ROOT/'bin'/name/mode/'embs';exe.parent.mkdir(parents=True,exist_ok=True)
+    run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),ROOT/'src/embs.c','-o',exe],env,log)
+    linkage(exe,'libmpi.so',mpi/'lib',env,log)
+    if crypto:linkage(exe,b['library'],crypto,env,log)
+    return mpi,env,exe
+def launch(mpi,env,exe,log,test,ranks,n,w,it):
+    out=run([mpi/'bin/mpiexec','-n',ranks,exe,test,n,w,it],env,log)
+    if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed',out,re.I):raise RuntimeError('validation error')
+    marker='EMBS_PASS,' if test=='verify' else 'EMBS_RESULT,'
+    rows=[l.split(',')[1:] for l in out.splitlines() if l.startswith(marker)]
+    if len(rows)!=1:raise RuntimeError('missing or duplicate result marker')
+    return rows[0]
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('command',choices=['verify','build','run','report'])
+    p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
+    p.add_argument('--backend',default=','.join(BACKENDS))
+    p.add_argument('--test',choices=['pingpong','bandwidth','multipair'],default='pingpong')
+    p.add_argument('--all',action='store_true')
+    p.add_argument('--ranks',default='2,4,8')
+    p.add_argument('--max-size',type=int,default=1048576)
+    p.add_argument('--warmup',type=int,default=20)
+    p.add_argument('--iterations',type=int,default=100)
+    p.add_argument('--repetitions',type=int,default=3)
+    p.add_argument('--input',type=pathlib.Path,help='result directory for report')
+    a=p.parse_args()
+    if a.command=='report':
+        if not a.input:p.error('report requires --input')
+        return subprocess.call([sys.executable,str(ROOT/'analysis/report.py'),str(a.input)])
+    names=a.backend.split(',')
+    if any(n not in BACKENDS for n in names):p.error('unknown backend')
+    if not 1<=a.max_size<=1048576 or a.warmup<0 or a.iterations<1 or a.repetitions<1:p.error('invalid limits')
+    ranks=[int(n) for n in a.ranks.split(',')]
+    if any(n<2 or n%2 or n>len(os.sched_getaffinity(0)) for n in ranks):p.error('ranks must be even and fit current CPU affinity')
+    dest=ROOT/'results'/datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f');dest.mkdir(parents=True)
+    print('Results:',dest,flush=True)
+    sizes=[2**i for i in range(21) if 2**i<=a.max_size]
+    checks=[n for n in sizes if n in (1,16,64,256,1024,4096,16384,65536,262144,1048576)]
+    failures=0
+    with (dest/'summary.csv').open('w',newline='') as sf,(dest/'measurements.csv').open('w',newline='') as mf:
+        sw=csv.writer(sf);mw=csv.writer(mf)
+        sw.writerow(['backend','mode','status','detail']);mw.writerow(['backend','mode','repetition','test','ranks','bytes','iterations','seconds','us_per_message','MBps'])
+        for name in names:
+            b=BACKENDS[name]
+            for mode in (['normal','secure'] if 'crypto' in b else ['normal']):
+                log=dest/f'{name}_{mode}.log'
+                try:
+                    mpi,env,exe=build(a.root,name,b,mode,log)
+                    if a.command!='build':
+                        for n in checks:launch(mpi,env,exe,log,'verify',2,n,0,1)
+                    if a.command=='run':
+                        for test in (['pingpong','bandwidth','multipair'] if a.all else [a.test]):
+                            for r in (ranks if test=='multipair' else [2]):
+                                for n in sizes:
+                                    for rep in range(1,a.repetitions+1):
+                                        row=launch(mpi,env,exe,log,test,r,n,a.warmup,a.iterations)
+                                        mw.writerow([name,mode,rep,*row]);mf.flush()
+                    sw.writerow([name,mode,'PASS','']);print(name,mode,'PASS',flush=True)
+                except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
+                    failures+=1;sw.writerow([name,mode,'FAIL',str(e)]);print(name,mode,'FAIL',e,flush=True)
+                sf.flush()
+    return int(bool(failures))
+if __name__=='__main__':sys.exit(main())
