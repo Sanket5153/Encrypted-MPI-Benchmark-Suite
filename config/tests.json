@@ -30,21 +30,9 @@
     "status": "implemented"
   },
   {
-    "id": "numa",
-    "folder": "03.2_NUMA_Affinity",
-    "description": "Verified CPU binding and NUMA placement",
-    "status": "pending"
-  },
-  {
-    "id": "bidirectional",
-    "folder": "04_Bidirectional",
-    "description": "Concurrent bidirectional bandwidth",
-    "status": "pending"
-  },
-  {
     "id": "nonblocking",
     "folder": "05_NonBlocking",
-    "description": "Secure nonblocking requests",
+    "description": "Secure nonblocking communication, including bidirectional bandwidth",
     "status": "pending"
   },
   {
@@ -75,12 +63,6 @@
     "id": "stencil",
     "folder": "10_Stencil",
     "description": "Neighbor halo exchange",
-    "status": "pending"
-  },
-  {
-    "id": "fft",
-    "folder": "11_FFT",
-    "description": "Distributed FFT",
     "status": "pending"
   },
   {

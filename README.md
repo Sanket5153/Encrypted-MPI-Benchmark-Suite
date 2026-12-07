@@ -2,7 +2,7 @@
 
 **Project creator and maintainer:** [Sanket Shivaji Thakare](https://github.com/Sanket5153)
 
-Development candidate v0.3.0 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
+Development candidate v0.3.1 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ bash embs.sh run --test multipair --ranks 2,4,8 --max-size 65536
 bash embs.sh run --test extended --ranks 16,24,32,48 --max-size 65536
 ```
 
-The extended alias uses exactly the existing multipair kernel; any multipair sweep with a rank count above 8 is filed under 03.1_Extended_Scalability. It defaults to 16,24,32,48 if the rank option retains its original default. Test folders under tests/ match the Notion numbering and contain README.md and config.json. Implemented tests share src/embs.c (no duplicated kernel); pending tests contain documentation/config only, not executable stubs. --all still runs the original three kernels, with per-test subdirectories inside an All_Tests campaign. No new NUMA or nonblocking implementation is enabled.
+The extended alias uses exactly the existing multipair kernel; any multipair sweep with a rank count above 8 is filed under 03.1_Extended_Scalability. It defaults to 16,24,32,48 if the rank option retains its original default. Test folders under tests/ match the Notion numbering and contain README.md and config.json. Implemented tests share src/embs.c (no duplicated kernel); pending tests contain documentation/config only, not executable stubs. --all still runs the original three kernels, with per-test subdirectories inside an All_Tests campaign. Nonblocking (including bidirectional bandwidth) remains pending. NUMA and FFT are deferred outside the active test catalog.
 
 Example new single-test result:
 
@@ -66,3 +66,7 @@ results/03.1_Extended_Scalability/
 Legacy root CSV names, manifest.json, system_information.txt and final_report.html are retained as compatibility files. Existing result directories are never moved. Use the exact printed Results: directory, not the newest top-level folder, with --input or --resume. Example: bash embs.sh report --input results/03_MultiPair/Run_<actual-name>. Run names include local date/time and microseconds. Categories exist from the start; analysis and graphs populate after completion. No automatic scaling.svg is promised: existing plots show bandwidth and timing against message size by rank count. For --all, per-test summaries reflect overall configuration status, not independent pass/fail decisions.
 
 Resume an old checkpoint using the exact source version that created it (source hashes changed). Finish active runs before updating. All results remain Git-ignored. Run python3 -m unittest discover -s tests -p 'test_*.py' for local non-MPI regression checks; actual cluster execution must still be validated.
+
+## Revised active roadmap (v0.3.1)
+
+Five completed experiment records and seven pending experiments. Standalone 04 is merged into 05. NUMA (03.2) and FFT (11) are deferred; existing findings and numbering remain intact. See [roadmap](docs/ROADMAP.md). No new executable benchmark or runtime change in this revision.

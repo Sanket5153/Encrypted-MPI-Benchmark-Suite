@@ -1,7 +1,5 @@
-# 05 NonBlocking
+# 05 Nonblocking and Bidirectional Communication
 
-Secure nonblocking requests.
+Status: **pending**. The former standalone 04_Bidirectional experiment is merged here; retain the existing ID 05 to avoid renumbering records.
 
-Status: **pending**.
-
-No runnable benchmark yet. Complete source/API audit, implementation and target validation before enabling. Do not execute oversized or unverified secure communication.
+Subtests: correctness of MPI_SEC_Isend/Irecv/Waitall, bidirectional exchange and windowed bandwidth, and communication/computation overlap as a separate measured case. Audit request indexing, buffer limits, error handling and completion before enabling. No runnable benchmark yet.

@@ -1,6 +1,0 @@
-{
-  "id": "numa",
-  "folder": "03.2_NUMA_Affinity",
-  "description": "Verified CPU binding and NUMA placement",
-  "status": "pending"
-}
