@@ -1,0 +1,8 @@
+{
+  "id": "multipair",
+  "folder": "03_MultiPair",
+  "description": "Independent pair aggregate scalability",
+  "status": "implemented",
+  "kernel": "multipair",
+  "source": "src/embs.c"
+}

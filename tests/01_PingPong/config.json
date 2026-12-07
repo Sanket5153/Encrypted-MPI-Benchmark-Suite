@@ -1,0 +1,8 @@
+{
+  "id": "pingpong",
+  "folder": "01_PingPong",
+  "description": "Ping-pong half round-trip latency",
+  "status": "implemented",
+  "kernel": "pingpong",
+  "source": "src/embs.c"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "matmul",
+  "folder": "09_Matrix_Multiplication",
+  "description": "Distributed matrix multiplication",
+  "status": "pending"
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local-only EMBS runner. Python 3.9+, no third-party dependencies."""
 import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys,signal,hashlib,fcntl
-from campaign import Campaign, TESTS, result_directory
+from campaign import Campaign, TESTS, result_directory, test_folder
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 BACKENDS=json.loads((ROOT/'config/backends.json').read_text())
 def run(cmd,env,log,timeout=180):
@@ -61,10 +61,10 @@ def launch(mpi,env,exe,log,test,ranks,n,w,it):
     return rows[0]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command',choices=['verify','build','run','report'])
+    p.add_argument('command',choices=['verify','build','run','report','list'])
     p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
     p.add_argument('--backend',default=','.join(BACKENDS))
-    p.add_argument('--test',choices=['pingpong','bandwidth','multipair'],default='pingpong')
+    p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended'],default='pingpong')
     p.add_argument('--all',action='store_true')
     p.add_argument('--resume',type=pathlib.Path,help='resume an existing run with identical settings')
     p.add_argument('--ranks',default='2,4,8')
@@ -74,9 +74,19 @@ def main():
     p.add_argument('--repetitions',type=int,default=3)
     p.add_argument('--input',type=pathlib.Path,help='result directory for report')
     a=p.parse_args()
+    if a.command=='list':
+        catalog=json.loads((ROOT/'config/tests.json').read_text())
+        print(f'{"TEST":<16} {"STATUS":<14} DIRECTORY / DESCRIPTION')
+        for t in catalog:print(f"{t['id']:<16} {t['status']:<14} {t['folder']} / {t['description']}")
+        return 0
     if a.command=='report':
         if not a.input:p.error('report requires --input')
         return subprocess.call([sys.executable,str(ROOT/'analysis/report.py'),str(a.input)])
+    if a.test=='extended':
+        if a.all:p.error('extended cannot be combined with --all')
+        if a.ranks=='2,4,8':a.ranks='16,24,32,48'
+        a.test='multipair'
+        if max(map(int,a.ranks.split(',')))<=8:p.error('extended requires at least one rank count above 8')
     names=a.backend.split(',')
     if any(n not in BACKENDS for n in names):p.error('unknown backend')
     if not 1<=a.max_size<=1048576 or a.warmup<0 or a.iterations<1 or a.repetitions<1:p.error('invalid limits')
@@ -92,7 +102,7 @@ def main():
     except BlockingIOError:p.error('run already active')
     tests=TESTS if a.all else [a.test]
     settings=dict(command=a.command,root=str(a.root.resolve()),backends=names,tests=tests,ranks=ranks,max_size=a.max_size,warmup=a.warmup,iterations=a.iterations,repetitions=a.repetitions)
-    settings['source_sha256']=hashlib.sha256(b''.join((ROOT/x).read_bytes() for x in ('src/embs.c','scripts/embs.py','scripts/campaign.py','config/backends.json','analysis/report.py'))).hexdigest()
+    settings['source_sha256']=hashlib.sha256(b''.join((ROOT/x).read_bytes() for x in ('src/embs.c','scripts/embs.py','scripts/campaign.py','config/backends.json','config/tests.json','analysis/report.py'))).hexdigest()
     campaign=Campaign(dest,settings,bool(a.resume))
     print('Results:',dest,flush=True)
     sizes=[2**i for i in range(21) if 2**i<=a.max_size]
@@ -101,7 +111,7 @@ def main():
     for name in names:
         b=BACKENDS[name]
         for mode in (['normal','secure'] if 'crypto' in b else ['normal']):
-            log=dest/f'{name}_{mode}.log'
+            log=dest/'04_Logs'/f'build_verify_{name}_{mode}.log'
             try:
                 mpi,env,exe=build(a.root,name,b,mode,log)
                 if a.command!='build':
@@ -121,7 +131,10 @@ def main():
                 failures+=1;campaign.status(name,mode,'FAIL',str(e));print(name,mode,'FAIL',e,flush=True)
     campaign.export()
     if a.command=='run':
-        rc=subprocess.call([sys.executable,str(ROOT/'analysis/report.py'),str(dest)])
-        failures+=bool(rc)
+        report_dirs=[dest]
+        if len(tests)>1:report_dirs.extend(dest/test_folder(t,ranks) for t in tests)
+        for folder in report_dirs:
+            rc=subprocess.call([sys.executable,str(ROOT/'analysis/report.py'),str(folder)])
+            failures+=bool(rc)
     return int(bool(failures))
 if __name__=='__main__':sys.exit(main())

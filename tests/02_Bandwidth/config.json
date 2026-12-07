@@ -1,0 +1,8 @@
+{
+  "id": "bandwidth",
+  "folder": "02_Bandwidth",
+  "description": "Sequential blocking bandwidth",
+  "status": "implemented",
+  "kernel": "bandwidth",
+  "source": "src/embs.c"
+}

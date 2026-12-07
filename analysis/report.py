@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import csv,pathlib,statistics,sys,html,math
+import csv,pathlib,statistics,sys,html,math,shutil
 from collections import defaultdict
 p=pathlib.Path(sys.argv[1]);groups=defaultdict(list)
 with (p/'measurements.csv').open() as f:
@@ -17,7 +17,8 @@ with (p/'statistics.csv').open('w',newline='') as f:
     for k,v in sorted(groups.items()):
         def stats(a):return [statistics.mean(a),statistics.median(a),min(a),max(a),statistics.stdev(a) if len(a)>1 else '']
         w.writerow([*k,len(v),*stats([x[0] for x in v]),*stats([x[1] for x in v])])
-graphs=p/'graphs';graphs.mkdir(exist_ok=True)
+categorized=(p/'02_Analysis').is_dir()
+graphs=p/('03_Graphs' if categorized else 'graphs');graphs.mkdir(exist_ok=True)
 parts=['<!doctype html><html><meta charset="utf-8"><title>EMBS report</title><style>body{font:15px system-ui;max-width:1100px;margin:30px auto;padding:15px}table{border-collapse:collapse}td,th{padding:5px;border:1px solid #ccc}img{max-width:100%}</style><h1>EMBS campaign report</h1><p>Inspect summary.csv before interpreting results. Partial runs may contain incomplete samples. Aggregate bandwidth uses decimal MB/s; multi-pair time is half RTT.</p>']
 if (p/'summary.csv').exists():
     parts.append('<h2>Configuration status</h2><pre>'+html.escape((p/'summary.csv').read_text())+'</pre>')
@@ -43,8 +44,12 @@ for test in sorted({k[2] for k in med}):
                 lx=65+(j%3)*240;ly=338+(j//3)*28
                 svg.append(f'<rect x="{lx}" y="{ly-10}" width="12" height="12" fill="{col}"/><text x="{lx+18}" y="{ly}">{html.escape(backend+" "+mode)}</text>')
             svg.append('</svg>');name=f'{test}_{ranks}_{metric}.svg';(graphs/name).write_text(''.join(svg))
-            parts.append('<h2>'+html.escape(test+' / '+ranks+' ranks / '+metric)+'</h2><img src="graphs/'+name+'">')
+            parts.append('<h2>'+html.escape(test+' / '+ranks+' ranks / '+metric)+'</h2><img src="'+graphs.name+'/'+name+'">')
 parts.append('<h2>Detailed data</h2><p><a href="comparison.csv">Medians and overhead</a> | <a href="statistics.csv">Descriptive statistics</a> | <a href="measurements.csv">Raw measurements</a></p></html>')
 (p/'final_report.html').write_text('\n'.join(parts))
+if categorized:
+    for name in ['comparison.csv','statistics.csv']:
+        shutil.copyfile(p/name,p/'02_Analysis'/name)
+    shutil.copyfile(p/'final_report.html',p/'Final_Report.html')
 print(p/'comparison.csv')
 print(p/'final_report.html')

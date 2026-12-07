@@ -1,0 +1,8 @@
+{
+  "id": "verify",
+  "folder": "00_Correctness_Verification",
+  "description": "Blocking byte correctness",
+  "status": "implemented",
+  "kernel": "verify",
+  "source": "src/embs.c"
+}

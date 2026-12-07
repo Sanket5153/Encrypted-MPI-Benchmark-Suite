@@ -1,0 +1,92 @@
+[
+  {
+    "id": "verify",
+    "folder": "00_Correctness_Verification",
+    "description": "Blocking byte correctness",
+    "status": "implemented"
+  },
+  {
+    "id": "pingpong",
+    "folder": "01_PingPong",
+    "description": "Ping-pong half round-trip latency",
+    "status": "implemented"
+  },
+  {
+    "id": "bandwidth",
+    "folder": "02_Bandwidth",
+    "description": "Sequential blocking bandwidth",
+    "status": "implemented"
+  },
+  {
+    "id": "multipair",
+    "folder": "03_MultiPair",
+    "description": "Independent pair aggregate scalability",
+    "status": "implemented"
+  },
+  {
+    "id": "extended",
+    "folder": "03.1_Extended_Scalability",
+    "description": "Extended rank sweep using multipair",
+    "status": "implemented"
+  },
+  {
+    "id": "numa",
+    "folder": "03.2_NUMA_Affinity",
+    "description": "Verified CPU binding and NUMA placement",
+    "status": "pending"
+  },
+  {
+    "id": "bidirectional",
+    "folder": "04_Bidirectional",
+    "description": "Concurrent bidirectional bandwidth",
+    "status": "pending"
+  },
+  {
+    "id": "nonblocking",
+    "folder": "05_NonBlocking",
+    "description": "Secure nonblocking requests",
+    "status": "pending"
+  },
+  {
+    "id": "broadcast",
+    "folder": "06_Broadcast",
+    "description": "Secure broadcast",
+    "status": "pending"
+  },
+  {
+    "id": "allgather",
+    "folder": "07_Allgather",
+    "description": "Secure allgather",
+    "status": "pending"
+  },
+  {
+    "id": "alltoall",
+    "folder": "08_Alltoall",
+    "description": "Secure alltoall",
+    "status": "pending"
+  },
+  {
+    "id": "matmul",
+    "folder": "09_Matrix_Multiplication",
+    "description": "Distributed matrix multiplication",
+    "status": "pending"
+  },
+  {
+    "id": "stencil",
+    "folder": "10_Stencil",
+    "description": "Neighbor halo exchange",
+    "status": "pending"
+  },
+  {
+    "id": "fft",
+    "folder": "11_FFT",
+    "description": "Distributed FFT",
+    "status": "pending"
+  },
+  {
+    "id": "large-message",
+    "folder": "12_Large_Message",
+    "description": "Large-message safety and performance",
+    "status": "pending"
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "id": "extended",
+  "folder": "03.1_Extended_Scalability",
+  "description": "Extended rank sweep using multipair",
+  "status": "implemented",
+  "kernel": "multipair",
+  "source": "src/embs.c"
+}

@@ -2,7 +2,7 @@
 
 **Project creator and maintainer:** [Sanket Shivaji Thakare](https://github.com/Sanket5153)
 
-Development candidate v0.2.1 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
+Development candidate v0.3.0 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
 ## Quick start
 
@@ -39,14 +39,30 @@ Each successful measurement is committed to a local SQLite checkpoint. Resume ch
 
 Only pingpong, bandwidth, multipair are enabled by --all today. Bidirectional, nonblocking, collective, application and optimization tests remain gated pending API/source audit and validation. The 1 MiB ceiling remains unchanged. No claims of production safety.
 
-## Readable result directory names (v0.2.1)
+## Test-indexed research layout (v0.3.0)
 
-New runs create a named directory directly under results/, for example:
-
-```text
-results/03_MultiPair_Ranks-16-24-32-48_Max-64KiB_2026-12-07_17-18-00_123456/
-results/01_PingPong_Ranks-2_Max-1MiB_2026-12-07_17-18-00_123456/
-results/02_Bandwidth_Ranks-2_Max-1MiB_2026-12-07_17-18-00_123456/
+```bash
+bash embs.sh list
+bash embs.sh run --test multipair --ranks 2,4,8 --max-size 65536
+bash embs.sh run --test extended --ranks 16,24,32,48 --max-size 65536
 ```
 
-Examples use local cluster time and microseconds to distinguish runs. All selected test subdirectories and their measurement CSV headers are created before benchmarking begins. Existing timestamp-only folders remain unchanged. Use the printed Results: path for reporting or resume. Wait for active runs to finish before pulling updates: resume requires the original source fingerprint, so a checkpoint started with an older version must be resumed using that version.
+The extended alias uses exactly the existing multipair kernel; any multipair sweep with a rank count above 8 is filed under 03.1_Extended_Scalability. It defaults to 16,24,32,48 if the rank option retains its original default. Test folders under tests/ match the Notion numbering and contain README.md and config.json. Implemented tests share src/embs.c (no duplicated kernel); pending tests contain documentation/config only, not executable stubs. --all still runs the original three kernels, with per-test subdirectories inside an All_Tests campaign. No new NUMA or nonblocking implementation is enabled.
+
+Example new single-test result:
+
+```text
+results/03.1_Extended_Scalability/
+  Run_2026-12-07_18-30-00_123456_Ranks-16-24-32-48_Max-64KiB/
+    01_Raw_Data/measurements.csv
+    02_Analysis/{summary,comparison,statistics}.csv
+    03_Graphs/*.svg
+    04_Logs/*.log
+    05_System_Info/{Run_Configuration.json,System_Information.txt}
+    Final_Report.html
+    checkpoint.sqlite3
+```
+
+Legacy root CSV names, manifest.json, system_information.txt and final_report.html are retained as compatibility files. Existing result directories are never moved. Use the exact printed Results: directory, not the newest top-level folder, with --input or --resume. Example: bash embs.sh report --input results/03_MultiPair/Run_<actual-name>. Run names include local date/time and microseconds. Categories exist from the start; analysis and graphs populate after completion. No automatic scaling.svg is promised: existing plots show bandwidth and timing against message size by rank count. For --all, per-test summaries reflect overall configuration status, not independent pass/fail decisions.
+
+Resume an old checkpoint using the exact source version that created it (source hashes changed). Finish active runs before updating. All results remain Git-ignored. Run python3 -m unittest discover -s tests -p 'test_*.py' for local non-MPI regression checks; actual cluster execution must still be validated.
