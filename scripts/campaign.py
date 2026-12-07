@@ -1,0 +1,53 @@
+"""Durable per-sample checkpoints; local-only metadata and CSV exports."""
+import csv,json,os,pathlib,sqlite3,subprocess,platform,sys,datetime,math
+TESTS=['pingpong','bandwidth','multipair']
+FOLDERS={'pingpong':'01_PingPong','bandwidth':'02_Bandwidth','multipair':'03_MultiPair'}
+HEADER=['backend','mode','repetition','test','ranks','bytes','iterations','seconds','us_per_message','MBps']
+class Campaign:
+    def __init__(self,dest,settings,resume):
+        self.dest=dest
+        manifest=dest/'manifest.json'
+        if resume:
+            if not manifest.is_file() or json.loads(manifest.read_text())!=settings:raise SystemExit('resume settings/source mismatch')
+            if not (dest/'checkpoint.sqlite3').is_file():raise SystemExit('checkpoint missing')
+        else:
+            manifest.write_text(json.dumps(settings,indent=2)+'\n')
+        self.db=sqlite3.connect(dest/'checkpoint.sqlite3')
+        self.db.execute('PRAGMA synchronous=FULL')
+        self.db.execute('CREATE TABLE IF NOT EXISTS samples (backend TEXT,mode TEXT,repetition INTEGER,test TEXT,ranks INTEGER,bytes INTEGER,iterations INTEGER,seconds REAL,us_per_message REAL,MBps REAL,PRIMARY KEY(backend,mode,repetition,test,ranks,bytes))')
+        self.db.execute('CREATE TABLE IF NOT EXISTS status (backend TEXT,mode TEXT,status TEXT,detail TEXT,PRIMARY KEY(backend,mode))')
+        self.db.commit()
+        with (dest/'system_information.txt').open('a') as f:
+            f.write('\nSession '+datetime.datetime.now().isoformat()+'\n'+platform.platform()+'\nPython '+sys.version+'\nCPU affinity '+str(sorted(os.sched_getaffinity(0)))+'\n')
+            for cmd in [['lscpu'],['free','-h'],['numactl','--hardware'],['gcc','--version']]:
+                try:
+                    p=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+                    f.write('\n$ '+' '.join(cmd)+'\n'+p.stdout+p.stderr)
+                except (OSError,subprocess.TimeoutExpired) as e:f.write(str(e)+'\n')
+        self.export()
+    def done(self,key):
+        return self.db.execute('SELECT 1 FROM samples WHERE backend=? AND mode=? AND repetition=? AND test=? AND ranks=? AND bytes=?',key).fetchone() is not None
+    def test_log(self,test,name,mode):
+        d=self.dest/FOLDERS[test];d.mkdir(exist_ok=True);return d/f'{name}_{mode}.log'
+    def record(self,key,row):
+        if len(row)!=7 or (row[0],int(row[1]),int(row[2]))!=key[3:]:raise ValueError('unexpected result dimensions')
+        it=int(row[3]);values=list(map(float,row[4:]))
+        if it<1 or any(not math.isfinite(x) or x<=0 for x in values):raise ValueError('invalid timing or throughput')
+        with self.db:self.db.execute('INSERT INTO samples VALUES (?,?,?,?,?,?,?,?,?,?)',(*key,it,*values))
+    def status(self,name,mode,status,detail):
+        with self.db:self.db.execute('INSERT OR REPLACE INTO status VALUES (?,?,?,?)',(name,mode,status,detail))
+        self.export()
+    def write(self,path,header,rows):
+        path.parent.mkdir(parents=True,exist_ok=True)
+        tmp=path.with_suffix(path.suffix+'.tmp')
+        with tmp.open('w',newline='') as f:
+            w=csv.writer(f);w.writerow(header);w.writerows(rows)
+        os.replace(tmp,path)
+    def export(self):
+        rows=self.db.execute('SELECT * FROM samples ORDER BY backend,mode,test,ranks,bytes,repetition').fetchall()
+        status=self.db.execute('SELECT * FROM status ORDER BY backend,mode').fetchall()
+        for n in ['summary.csv','master_summary.csv']:self.write(self.dest/n,['backend','mode','status','detail'],status)
+        for n in ['measurements.csv','combined_measurements.csv']:self.write(self.dest/n,HEADER,rows)
+        for t,d in FOLDERS.items():
+            selected=[r for r in rows if r[3]==t]
+            if selected:self.write(self.dest/d/'measurements.csv',HEADER,selected)

@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Local-only EMBS runner. Python 3.9+, no third-party dependencies."""
-import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys
+import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys,signal,hashlib,fcntl
+from campaign import Campaign, TESTS
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 BACKENDS=json.loads((ROOT/'config/backends.json').read_text())
 def run(cmd,env,log,timeout=180):
     with log.open('a') as f:
         f.write('\n$ '+repr([str(x) for x in cmd])+'\n');f.flush()
         try:
-            p=subprocess.run([str(x) for x in cmd],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=timeout)
-        except subprocess.TimeoutExpired as e:
-            f.write(str(e.stdout or ''));raise
-        f.write(p.stdout)
+            p=subprocess.Popen([str(x) for x in cmd],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,start_new_session=True)
+            try:
+                out,_=p.communicate(timeout=timeout)
+            except BaseException:
+                try:os.killpg(p.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+                out,_=p.communicate();f.write(out or '');raise
+        except OSError:raise
+        f.write(out)
     if p.returncode:raise RuntimeError(f'exit {p.returncode}: {cmd[0]}')
-    return p.stdout
+    return out
 def environment(base,b):
     prefix=(base/b['directory']).resolve();mpi=prefix/'install'
     crypto=prefix/b['crypto'] if 'crypto' in b else None
@@ -48,7 +54,7 @@ def build(base,name,b,mode,log):
     return mpi,env,exe
 def launch(mpi,env,exe,log,test,ranks,n,w,it):
     out=run([mpi/'bin/mpiexec','-n',ranks,exe,test,n,w,it],env,log)
-    if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed',out,re.I):raise RuntimeError('validation error')
+    if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed|Encryption failed|error in encryption|Decryption failed',out,re.I):raise RuntimeError('validation error')
     marker='EMBS_PASS,' if test=='verify' else 'EMBS_RESULT,'
     rows=[l.split(',')[1:] for l in out.splitlines() if l.startswith(marker)]
     if len(rows)!=1:raise RuntimeError('missing or duplicate result marker')
@@ -60,6 +66,7 @@ def main():
     p.add_argument('--backend',default=','.join(BACKENDS))
     p.add_argument('--test',choices=['pingpong','bandwidth','multipair'],default='pingpong')
     p.add_argument('--all',action='store_true')
+    p.add_argument('--resume',type=pathlib.Path,help='resume an existing run with identical settings')
     p.add_argument('--ranks',default='2,4,8')
     p.add_argument('--max-size',type=int,default=1048576)
     p.add_argument('--warmup',type=int,default=20)
@@ -75,32 +82,46 @@ def main():
     if not 1<=a.max_size<=1048576 or a.warmup<0 or a.iterations<1 or a.repetitions<1:p.error('invalid limits')
     ranks=[int(n) for n in a.ranks.split(',')]
     if any(n<2 or n%2 or n>len(os.sched_getaffinity(0)) for n in ranks):p.error('ranks must be even and fit current CPU affinity')
-    dest=ROOT/'results'/datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f');dest.mkdir(parents=True)
+    if len(set(names))!=len(names) or len(set(ranks))!=len(ranks):p.error('duplicate backend or rank')
+    if a.resume and a.command!='run':p.error('--resume requires run')
+    dest=a.resume.resolve() if a.resume else ROOT/'results'/datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    if not a.resume:dest.mkdir(parents=True)
+    if not dest.is_dir():p.error('missing resume directory')
+    lock=(dest/'.lock').open('a')
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:p.error('run already active')
+    tests=TESTS if a.all else [a.test]
+    settings=dict(command=a.command,root=str(a.root.resolve()),backends=names,tests=tests,ranks=ranks,max_size=a.max_size,warmup=a.warmup,iterations=a.iterations,repetitions=a.repetitions)
+    settings['source_sha256']=hashlib.sha256(b''.join((ROOT/x).read_bytes() for x in ('src/embs.c','scripts/embs.py','scripts/campaign.py','config/backends.json','analysis/report.py'))).hexdigest()
+    campaign=Campaign(dest,settings,bool(a.resume))
     print('Results:',dest,flush=True)
     sizes=[2**i for i in range(21) if 2**i<=a.max_size]
     checks=[n for n in sizes if n in (1,16,64,256,1024,4096,16384,65536,262144,1048576)]
     failures=0
-    with (dest/'summary.csv').open('w',newline='') as sf,(dest/'measurements.csv').open('w',newline='') as mf:
-        sw=csv.writer(sf);mw=csv.writer(mf)
-        sw.writerow(['backend','mode','status','detail']);mw.writerow(['backend','mode','repetition','test','ranks','bytes','iterations','seconds','us_per_message','MBps'])
-        for name in names:
-            b=BACKENDS[name]
-            for mode in (['normal','secure'] if 'crypto' in b else ['normal']):
-                log=dest/f'{name}_{mode}.log'
-                try:
-                    mpi,env,exe=build(a.root,name,b,mode,log)
-                    if a.command!='build':
-                        for n in checks:launch(mpi,env,exe,log,'verify',2,n,0,1)
-                    if a.command=='run':
-                        for test in (['pingpong','bandwidth','multipair'] if a.all else [a.test]):
-                            for r in (ranks if test=='multipair' else [2]):
-                                for n in sizes:
-                                    for rep in range(1,a.repetitions+1):
-                                        row=launch(mpi,env,exe,log,test,r,n,a.warmup,a.iterations)
-                                        mw.writerow([name,mode,rep,*row]);mf.flush()
-                    sw.writerow([name,mode,'PASS','']);print(name,mode,'PASS',flush=True)
-                except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
-                    failures+=1;sw.writerow([name,mode,'FAIL',str(e)]);print(name,mode,'FAIL',e,flush=True)
-                sf.flush()
+    for name in names:
+        b=BACKENDS[name]
+        for mode in (['normal','secure'] if 'crypto' in b else ['normal']):
+            log=dest/f'{name}_{mode}.log'
+            try:
+                mpi,env,exe=build(a.root,name,b,mode,log)
+                if a.command!='build':
+                    for n in checks:launch(mpi,env,exe,log,'verify',2,n,0,1)
+                if a.command=='run':
+                    for test in tests:
+                        for r in (ranks if test=='multipair' else [2]):
+                            for n in sizes:
+                                for rep in range(1,a.repetitions+1):
+                                    key=(name,mode,rep,test,r,n)
+                                    if campaign.done(key):continue
+                                    row=launch(mpi,env,exe,campaign.test_log(test,name,mode),test,r,n,a.warmup,a.iterations)
+                                    campaign.record(key,row)
+                campaign.status(name,mode,'PASS','')
+                print(name,mode,'PASS',flush=True)
+            except (OSError,RuntimeError,ValueError,subprocess.TimeoutExpired) as e:
+                failures+=1;campaign.status(name,mode,'FAIL',str(e));print(name,mode,'FAIL',e,flush=True)
+    campaign.export()
+    if a.command=='run':
+        rc=subprocess.call([sys.executable,str(ROOT/'analysis/report.py'),str(dest)])
+        failures+=bool(rc)
     return int(bool(failures))
 if __name__=='__main__':sys.exit(main())
