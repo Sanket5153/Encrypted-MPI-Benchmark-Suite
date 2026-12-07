@@ -1,6 +1,0 @@
-{
-  "id": "nonblocking",
-  "folder": "05_NonBlocking",
-  "description": "Secure nonblocking communication, including bidirectional bandwidth",
-  "status": "pending"
-}

@@ -1,0 +1,6 @@
+{
+  "id": "osu_mbw_mr",
+  "folder": "05_Author_OSU_MBW_MR",
+  "description": "Author-supplied secure OSU multi-pair message rate/bandwidth; upstream build and safety validation required",
+  "status": "upstream-only"
+}
