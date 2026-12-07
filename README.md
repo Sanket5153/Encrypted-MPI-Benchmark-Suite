@@ -2,7 +2,7 @@
 
 **Project creator and maintainer:** [Sanket Shivaji Thakare](https://github.com/Sanket5153)
 
-Development candidate v0.2.0 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
+Development candidate v0.2.1 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
 ## Quick start
 
@@ -38,3 +38,15 @@ bash embs.sh run --all --max-size 4096 --ranks 2,4,8 --warmup 5 --iterations 20 
 Each successful measurement is committed to a local SQLite checkpoint. Resume checks settings and source hash, rebuilds and re-verifies, and skips committed samples. Do not change installed libraries or hardware placement between sessions; source fingerprint does not fingerprint MPI binaries. CSV exports refresh after each configuration and on resume; checkpoint is authoritative after interruption. Automatic report includes comparison.csv, statistics.csv, final_report.html and SVG graphs. Per-test folders contain logs and raw CSV; root contains build/verification logs, manifest.json, system_information.txt, master_summary.csv and combined_measurements.csv. Local metadata may contain host topology; do not publish raw results without review. Reports can be partial on failures. Run report manually after interruption if needed (resume first to export committed data).
 
 Only pingpong, bandwidth, multipair are enabled by --all today. Bidirectional, nonblocking, collective, application and optimization tests remain gated pending API/source audit and validation. The 1 MiB ceiling remains unchanged. No claims of production safety.
+
+## Readable result directory names (v0.2.1)
+
+New runs create a named directory directly under results/, for example:
+
+```text
+results/03_MultiPair_Ranks-16-24-32-48_Max-64KiB_2026-12-07_17-18-00_123456/
+results/01_PingPong_Ranks-2_Max-1MiB_2026-12-07_17-18-00_123456/
+results/02_Bandwidth_Ranks-2_Max-1MiB_2026-12-07_17-18-00_123456/
+```
+
+Examples use local cluster time and microseconds to distinguish runs. All selected test subdirectories and their measurement CSV headers are created before benchmarking begins. Existing timestamp-only folders remain unchanged. Use the printed Results: path for reporting or resume. Wait for active runs to finish before pulling updates: resume requires the original source fingerprint, so a checkpoint started with an older version must be resumed using that version.

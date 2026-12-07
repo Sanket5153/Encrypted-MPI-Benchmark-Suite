@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local-only EMBS runner. Python 3.9+, no third-party dependencies."""
 import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys,signal,hashlib,fcntl
-from campaign import Campaign, TESTS
+from campaign import Campaign, TESTS, result_directory
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 BACKENDS=json.loads((ROOT/'config/backends.json').read_text())
 def run(cmd,env,log,timeout=180):
@@ -84,7 +84,7 @@ def main():
     if any(n<2 or n%2 or n>len(os.sched_getaffinity(0)) for n in ranks):p.error('ranks must be even and fit current CPU affinity')
     if len(set(names))!=len(names) or len(set(ranks))!=len(ranks):p.error('duplicate backend or rank')
     if a.resume and a.command!='run':p.error('--resume requires run')
-    dest=a.resume.resolve() if a.resume else ROOT/'results'/datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    dest=a.resume.resolve() if a.resume else result_directory(ROOT/'results',a.command,a.test,a.all,ranks,a.max_size)
     if not a.resume:dest.mkdir(parents=True)
     if not dest.is_dir():p.error('missing resume directory')
     lock=(dest/'.lock').open('a')

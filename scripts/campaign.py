@@ -3,6 +3,27 @@ import csv,json,os,pathlib,sqlite3,subprocess,platform,sys,datetime,math
 TESTS=['pingpong','bandwidth','multipair']
 FOLDERS={'pingpong':'01_PingPong','bandwidth':'02_Bandwidth','multipair':'03_MultiPair'}
 HEADER=['backend','mode','repetition','test','ranks','bytes','iterations','seconds','us_per_message','MBps']
+def result_directory(root,command,test,all_tests,ranks,max_size,now=None):
+    """Name each new run by test, rank sweep, payload ceiling and local date/time."""
+    if command=='verify':
+        label='00_Correctness_Verification'
+    elif command=='build':
+        label='Build'
+    elif all_tests:
+        label='All_Tests'
+    else:
+        label=FOLDERS[test]
+    if command=='run' and (all_tests or test=='multipair'):
+        label+='_Ranks-'+'-'.join(map(str,ranks))
+    elif command!='build':
+        label+='_Ranks-2'
+    if command!='build':
+        size=(f'{max_size//1048576}MiB' if max_size%1048576==0 else
+              f'{max_size//1024}KiB' if max_size%1024==0 else f'{max_size}B')
+        label+='_Max-'+size
+    stamp=(now or datetime.datetime.now()).strftime('%Y-%m-%d_%H-%M-%S_%f')
+    return root/(label+'_'+stamp)
+
 class Campaign:
     def __init__(self,dest,settings,resume):
         self.dest=dest
@@ -24,6 +45,9 @@ class Campaign:
                     p=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
                     f.write('\n$ '+' '.join(cmd)+'\n'+p.stdout+p.stderr)
                 except (OSError,subprocess.TimeoutExpired) as e:f.write(str(e)+'\n')
+        if settings['command']=='run':
+            for test in settings['tests']:
+                (dest/FOLDERS[test]).mkdir(exist_ok=True)
         self.export()
     def done(self,key):
         return self.db.execute('SELECT 1 FROM samples WHERE backend=? AND mode=? AND repetition=? AND test=? AND ranks=? AND bytes=?',key).fetchone() is not None
@@ -50,4 +74,4 @@ class Campaign:
         for n in ['measurements.csv','combined_measurements.csv']:self.write(self.dest/n,HEADER,rows)
         for t,d in FOLDERS.items():
             selected=[r for r in rows if r[3]==t]
-            if selected:self.write(self.dest/d/'measurements.csv',HEADER,selected)
+            if (self.dest/d).is_dir():self.write(self.dest/d/'measurements.csv',HEADER,selected)
