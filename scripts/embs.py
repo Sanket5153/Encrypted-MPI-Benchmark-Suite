@@ -35,7 +35,7 @@ def linkage(path,lib,directory,env,log):
         if len(parts)>2 and parts[0].startswith(lib) and parts[1]=='=>':
             if pathlib.Path(parts[2]).resolve().parent==directory.resolve():return
     raise RuntimeError('incorrect/missing '+lib+' for '+str(path))
-def build(base,name,b,mode,log):
+def build(base,name,b,mode,log,nonblocking=False):
     mpi,crypto,env=environment(base,b)
     info=run([mpi/'bin/mpiname','-a'],env,log)
     if 'MVAPICH2 2.3' not in info:raise RuntimeError('expected MVAPICH2 2.3')
@@ -47,24 +47,29 @@ def build(base,name,b,mode,log):
     symbols={s.split()[-1] for s in syms.splitlines() if s.split()}
     if crypto and not {'MPI_SEC_Send','MPI_SEC_Recv','init_crypto'}<=symbols:raise RuntimeError('missing secure API')
     if not crypto and any(s.startswith('MPI_SEC_') for s in symbols):raise RuntimeError('baseline contains secure APIs')
-    exe=ROOT/'bin'/name/mode/'embs';exe.parent.mkdir(parents=True,exist_ok=True)
-    run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),ROOT/'src/embs.c','-o',exe],env,log)
+    if nonblocking and mode=='secure' and not {'MPI_SEC_Isend','MPI_SEC_Irecv','MPI_SEC_Waitall'}<=symbols:raise RuntimeError('missing nonblocking secure API')
+    exe=ROOT/'bin'/name/mode/('embs_nb' if nonblocking else 'embs');exe.parent.mkdir(parents=True,exist_ok=True)
+    run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),*(['-DENABLE_NONBLOCKING'] if nonblocking else []),ROOT/'src/embs.c','-o',exe],env,log)
     linkage(exe,'libmpi.so',mpi/'lib',env,log)
     if crypto:linkage(exe,b['library'],crypto,env,log)
     return mpi,env,exe
 def launch(mpi,env,exe,log,test,ranks,n,w,it):
     out=run([mpi/'bin/mpiexec','-n',ranks,exe,test,n,w,it],env,log)
     if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed|Encryption failed|error in encryption|Decryption failed',out,re.I):raise RuntimeError('validation error')
-    marker='EMBS_PASS,' if test=='verify' else 'EMBS_RESULT,'
+    marker='EMBS_PASS,' if test in ('verify','nbverify') else 'EMBS_RESULT,'
     rows=[l.split(',')[1:] for l in out.splitlines() if l.startswith(marker)]
     if len(rows)!=1:raise RuntimeError('missing or duplicate result marker')
-    return rows[0]
+    row=rows[0]
+    if test in ('verify','nbverify'):
+        if row!=[str(n)]:raise RuntimeError('unexpected correctness marker')
+    elif len(row)!=7 or row[:4]!=[test,str(ranks),str(n),str(it)]:raise RuntimeError('unexpected timing marker')
+    return row
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('command',choices=['verify','build','run','report','list'])
     p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
     p.add_argument('--backend',default=','.join(BACKENDS))
-    p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended'],default='pingpong')
+    p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended','nonblocking'],default='pingpong')
     p.add_argument('--all',action='store_true')
     p.add_argument('--resume',type=pathlib.Path,help='resume an existing run with identical settings')
     p.add_argument('--ranks',default='2,4,8')
@@ -87,6 +92,11 @@ def main():
         if a.ranks=='2,4,8':a.ranks='16,24,32,48'
         a.test='multipair'
         if max(map(int,a.ranks.split(',')))<=8:p.error('extended requires at least one rank count above 8')
+    if a.test=='nonblocking':
+        if a.all:p.error('nonblocking is an explicit experimental test; do not combine with --all')
+        if a.max_size>65536:p.error('nonblocking requires --max-size <= 65536')
+        if a.ranks not in ('2','2,4,8'):p.error('nonblocking uses exactly two ranks')
+        a.ranks='2'
     names=a.backend.split(',')
     if any(n not in BACKENDS for n in names):p.error('unknown backend')
     if not 1<=a.max_size<=1048576 or a.warmup<0 or a.iterations<1 or a.repetitions<1:p.error('invalid limits')
@@ -113,9 +123,9 @@ def main():
         for mode in (['normal','secure'] if 'crypto' in b else ['normal']):
             log=dest/'04_Logs'/f'build_verify_{name}_{mode}.log'
             try:
-                mpi,env,exe=build(a.root,name,b,mode,log)
+                mpi,env,exe=build(a.root,name,b,mode,log,a.test=='nonblocking')
                 if a.command!='build':
-                    for n in checks:launch(mpi,env,exe,log,'verify',2,n,0,1)
+                    for n in (sizes if a.test=='nonblocking' else checks):launch(mpi,env,exe,log,'nbverify' if a.test=='nonblocking' else 'verify',2,n,0,1)
                 if a.command=='run':
                     for test in tests:
                         for r in (ranks if test=='multipair' else [2]):

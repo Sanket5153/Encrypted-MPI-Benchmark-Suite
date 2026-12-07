@@ -1,3 +1,0 @@
-# Author-supplied OSU multi-pair bandwidth/message rate
-
-[Exact upstream source](https://github.com/abu-naser/Encrypted-MPI-Communication/blob/master/encrypted-mvapich2-2.3/osu_benchmarks/mpi/pt2pt/osu_mbw_mr.c) calls init_crypto, MPI_SEC_Isend, MPI_SEC_Irecv and MPI_SEC_Waitall. Use the author-supplied source, not a new benchmark. No EMBS run command yet. Audit original window and message limits against installed library before execution. The standard OSU bandwidth, bidirectional and collective sources inspected in this tree use ordinary MPI calls; do not represent them as encrypted benchmarks.

@@ -30,9 +30,33 @@
     "status": "implemented"
   },
   {
-    "id": "osu_mbw_mr",
-    "folder": "05_Author_OSU_MBW_MR",
-    "description": "Author-supplied secure OSU multi-pair message rate/bandwidth; upstream build and safety validation required",
-    "status": "upstream-only"
+    "id": "nonblocking",
+    "folder": "05_NonBlocking",
+    "description": "Two-rank bidirectional exchange, one outstanding send and receive; target validation required",
+    "status": "experimental"
+  },
+  {
+    "id": "broadcast",
+    "folder": "06_Broadcast",
+    "description": "Secure broadcast; source audit and implementation required",
+    "status": "pending"
+  },
+  {
+    "id": "allgather",
+    "folder": "07_Allgather",
+    "description": "Secure allgather; source audit and implementation required",
+    "status": "pending"
+  },
+  {
+    "id": "alltoall",
+    "folder": "08_Alltoall",
+    "description": "Secure alltoall; source audit and implementation required",
+    "status": "pending"
+  },
+  {
+    "id": "alltoallv",
+    "folder": "09_Alltoallv",
+    "description": "Secure alltoallv; source audit and implementation required",
+    "status": "pending"
   }
 ]

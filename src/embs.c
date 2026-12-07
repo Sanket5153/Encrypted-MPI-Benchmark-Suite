@@ -11,6 +11,17 @@ extern void init_crypto(void);
 #define SEND MPI_Send
 #define RECV MPI_Recv
 #endif
+#ifdef ENABLE_NONBLOCKING
+#ifdef SECURE_MPI
+#define ISEND MPI_SEC_Isend
+#define IRECV MPI_SEC_Irecv
+#define WAITALL MPI_SEC_Waitall
+#else
+#define ISEND MPI_Isend
+#define IRECV MPI_Irecv
+#define WAITALL MPI_Waitall
+#endif
+#endif
 static void ck(int rc){if(rc!=MPI_SUCCESS)MPI_Abort(MPI_COMM_WORLD,1);}
 static unsigned char pat(int i,int r,int j){return (unsigned char)(31u*i+17u*r+13u*j+7u);}
 static void fill(unsigned char *p,int n,int r,int j){for(int i=0;i<n;i++)p[i]=pat(i,r,j);}
@@ -20,11 +31,75 @@ static void exchange(int rank,int peer,unsigned char *s,unsigned char *r,int n){
  if(rank%2==0){ck(SEND(s,n,MPI_BYTE,peer,10,MPI_COMM_WORLD));ck(RECV(r,n,MPI_BYTE,peer,11,MPI_COMM_WORLD,&st));}
  else{ck(RECV(r,n,MPI_BYTE,peer,10,MPI_COMM_WORLD,&st));ck(SEND(s,n,MPI_BYTE,peer,11,MPI_COMM_WORLD));}
 }
+#ifdef ENABLE_NONBLOCKING
+/* Exactly one receive and one send, always completed in posting order.
+ * Use real status storage: upstream secure Waitall reads receive counts.
+ * Guard bytes detect nearby writes outside the application payload. */
+static void nb_exchange(int peer,unsigned char *s,unsigned char *r,int n){
+ MPI_Request req[2]; MPI_Status st[2];
+ ck(IRECV(r,n,MPI_BYTE,peer,20,MPI_COMM_WORLD,&req[0]));
+ ck(ISEND(s,n,MPI_BYTE,peer,20,MPI_COMM_WORLD,&req[1]));
+ ck(WAITALL(2,req,st));
+ if(req[0]!=MPI_REQUEST_NULL||req[1]!=MPI_REQUEST_NULL)MPI_Abort(MPI_COMM_WORLD,4);
+}
+static void guards(unsigned char *p,int n){
+ for(int i=0;i<32;i++)if(p[i]!=0xa5||p[n+32+i]!=0xa5){
+  fprintf(stderr,"DATA MISMATCH guard\n");MPI_Abort(MPI_COMM_WORLD,5);
+ }
+}
+static void nb_check(int rank,int peer,unsigned char *s,unsigned char *r,int n,int seq){
+ fill(s,n,rank,seq);
+ for(int i=0;i<n;i++)r[i]=(unsigned char)~pat(i,peer,seq);
+ nb_exchange(peer,s,r,n);
+ check(r,n,peer,seq);check(s,n,rank,seq);
+ guards(s-32,n);guards(r-32,n);
+}
+static int nonblocking(const char *test,int rank,int p,int n,int w,int it){
+ if(p!=2||n<1||n>65536||w<0||it<1)return 2;
+ int peer=rank^1;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ unsigned char *sb=malloc((size_t)n+64),*rb=malloc((size_t)n+64);
+ if(!sb||!rb)MPI_Abort(MPI_COMM_WORLD,3);
+ memset(sb,0xa5,(size_t)n+64);memset(rb,0xa5,(size_t)n+64);
+ unsigned char *s=sb+32,*r=rb+32;
+ /* 501 consecutive checked exchanges at small sizes cross the upstream 499-slot wrap. */
+ if(!strcmp(test,"nbverify")){
+  int rounds=n<=64?501:3;
+  for(int j=0;j<rounds;j++)nb_check(rank,peer,s,r,n,j);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  if(!rank)printf("EMBS_PASS,%d\n",n);
+ }else{
+  for(int j=0;j<3;j++)nb_check(rank,peer,s,r,n,j);
+  fill(s,n,rank,7);
+  for(int j=0;j<w;j++)nb_exchange(peer,s,r,n);
+  /* Poison after warmup so a stale warmup result cannot pass the timed check. */
+  for(int i=0;i<n;i++)r[i]=(unsigned char)~pat(i,peer,7);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  double t=MPI_Wtime();
+  for(int j=0;j<it;j++)nb_exchange(peer,s,r,n);
+  double elapsed=MPI_Wtime()-t,maxelapsed=0;
+  ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+  check(r,n,peer,7);check(s,n,rank,7);guards(sb,n);guards(rb,n);
+  nb_check(rank,peer,s,r,n,9);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  /* One concurrent two-way exchange per iteration, NOT half RTT. */
+  if(!rank)printf("EMBS_RESULT,nonblocking,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)p*n*it/maxelapsed/1e6);
+ }
+ free(sb);free(rb);return 0;
+}
+#endif
 int main(int argc,char **argv){
  int rank,p,n,w,it,peer;double t,elapsed,maxelapsed;
  MPI_Init(&argc,&argv);MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&p);
  if(argc!=5){if(!rank)fprintf(stderr,"usage: embs verify|pingpong|bandwidth|multipair bytes warmups iterations\n");MPI_Finalize();return 1;}
  const char *test=argv[1];n=atoi(argv[2]);w=atoi(argv[3]);it=atoi(argv[4]);
+#ifdef ENABLE_NONBLOCKING
+ if(!strcmp(test,"nonblocking")||!strcmp(test,"nbverify")){
+  int rc=nonblocking(test,rank,p,n,w,it);MPI_Finalize();return rc;
+ }
+#endif
  int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");
  if((!verify&&!bw&&!multi&&strcmp(test,"pingpong"))||n<1||n>1048576||w<0||it<1||p<2||p%2||(!multi&&p!=2)){MPI_Finalize();return 2;}
  peer=rank^1;

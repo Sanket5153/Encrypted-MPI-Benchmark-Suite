@@ -2,7 +2,7 @@
 
 **Project creator and maintainer:** [Sanket Shivaji Thakare](https://github.com/Sanket5153)
 
-Development candidate v0.3.2 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
+Development candidate v0.4.0 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ bash embs.sh run --test multipair --ranks 2,4,8 --max-size 65536
 bash embs.sh run --test extended --ranks 16,24,32,48 --max-size 65536
 ```
 
-The extended alias uses exactly the existing multipair kernel; any multipair sweep with a rank count above 8 is filed under 03.1_Extended_Scalability. It defaults to 16,24,32,48 if the rank option retains its original default. Test folders under tests/ match the Notion numbering and contain README.md and config.json. Implemented tests share src/embs.c (no duplicated kernel); pending tests contain documentation/config only, not executable stubs. --all still runs the original three kernels, with per-test subdirectories inside an All_Tests campaign. Custom pending benchmarks have been removed. Author-supplied OSU multi-pair bandwidth/message rate remains an upstream-only candidate.
+The extended alias uses exactly the existing multipair kernel; any multipair sweep with a rank count above 8 is filed under 03.1_Extended_Scalability. It defaults to 16,24,32,48 if the rank option retains its original default. Test folders under tests/ match the Notion numbering and contain README.md and config.json. Implemented tests share src/embs.c (no duplicated kernel); pending tests contain documentation/config only, not executable stubs. --all still runs the original three kernels, with per-test subdirectories inside an All_Tests campaign. Own nonblocking benchmark is experimental and explicitly selected; collectives are pending.
 
 Example new single-test result:
 
@@ -68,6 +68,14 @@ Legacy root CSV names, manifest.json, system_information.txt and final_report.ht
 Resume an old checkpoint using the exact source version that created it (source hashes changed). Finish active runs before updating. All results remain Git-ignored. Run python3 -m unittest discover -s tests -p 'test_*.py' for local non-MPI regression checks; actual cluster execution must still be validated.
 
 
-## Author-aligned scope (v0.3.2)
 
-Five completed local EMBS experiments remain available. They are local comparison tools, not exact copies of author programs. The original author supplies exp/pingpong.c and a secure OSU osu_mbw_mr.c; the latter is the next upstream-only candidate, not an enabled EMBS test. No custom pending tests remain. See [roadmap](docs/ROADMAP.md). NAS 3.3.1 is mentioned upstream but encrypted NAS sources have not been verified. No runtime changes.
+## Experimental nonblocking (v0.4.0)
+
+Use our own EMBS tool, not upstream OSU executables. No MPI installation recompilation; the small benchmark executable is compiled against each existing installation.
+
+```bash
+bash embs.sh verify --test nonblocking --ranks 2 --max-size 64
+bash embs.sh run --test nonblocking --ranks 2 --max-size 4096 --warmup 20 --iterations 100 --repetitions 3
+```
+
+Start with verification across all nine configurations, then small performance pilot only if every configuration passes. Limit 64 KiB; exactly two ranks, one send/receive per rank and completion in posting order. Small-message verification checks 501 exchanges to cross the upstream counter wrap. All measured sizes receive preflight correctness checks. No production safety claim, no measurement of overlap or windowed throughput. Time is per simultaneous two-way exchange; bandwidth counts both payloads. Existing CSV column us_per_message and overhead field are retained for compatibility, but for this test mean exchange time. Results stored under results/05_NonBlocking for runs; verify uses existing verification directory. --all intentionally unchanged. Existing source-version checkpoint restriction applies. Runtime testing on target remains necessary.

@@ -1,5 +1,3 @@
-# Author-aligned scope
+# EMBS communication coverage
 
-Preserve completed local EMBS experiments 00, 01, 02, 03, 03.1 as essential verification and local comparative measurements, not exact reproductions of the author's programs.
-
-The author's [README](https://github.com/abu-naser/Encrypted-MPI-Communication/blob/master/README.md) identifies ping-pong, OSU 5.4.4 and NAS 3.3.1. Verified author-provided secure sources: [exp/pingpong.c](https://github.com/abu-naser/Encrypted-MPI-Communication/blob/master/exp/pingpong.c) and [osu_mbw_mr.c](https://github.com/abu-naser/Encrypted-MPI-Communication/blob/master/encrypted-mvapich2-2.3/osu_benchmarks/mpi/pt2pt/osu_mbw_mr.c). The latter uses secure nonblocking calls. Next: use this existing upstream benchmark only after checking its buffer/window limits and build. No custom pending benchmarks. NAS is mentioned but an encrypted NAS source has not been verified in the repository. Standard OSU collective and bidirectional sources inspected use ordinary MPI calls. Preserve existing research findings and safety limits; no new custom benchmark implementation.
+Retain completed local blocking tests. Next: experimental own nonblocking benchmark (05), then audit and implement broadcast (06), allgather (07), alltoall (08), alltoallv (09). All use installed MPI variants; no MPI rebuild. No application-level or author-benchmark reproduction required. Upstream programs are references only. Validate each secure API before performance. Existing --all remains the original three blocking kernels until new tests are validated.

@@ -1,0 +1,6 @@
+{
+  "id": "nonblocking",
+  "folder": "05_NonBlocking",
+  "description": "Two-rank bidirectional exchange, one outstanding send and receive; target validation required",
+  "status": "experimental"
+}
