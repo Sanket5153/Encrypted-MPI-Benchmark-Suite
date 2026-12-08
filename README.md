@@ -79,3 +79,7 @@ bash embs.sh run --test nonblocking --ranks 2 --max-size 4096 --warmup 20 --iter
 ```
 
 Start with verification across all nine configurations, then small performance pilot only if every configuration passes. Limit 64 KiB; exactly two ranks, one send/receive per rank and completion in posting order. Small-message verification checks 501 exchanges to cross the upstream counter wrap. All measured sizes receive preflight correctness checks. No production safety claim, no measurement of overlap or windowed throughput. Time is per simultaneous two-way exchange; bandwidth counts both payloads. Existing CSV column us_per_message and overhead field are retained for compatibility, but for this test mean exchange time. Results stored under results/05_NonBlocking for runs; verify uses existing verification directory. --all intentionally unchanged. Existing source-version checkpoint restriction applies. Runtime testing on target remains necessary.
+
+## Experimental Broadcast (v0.4.1)
+
+See [06 Broadcast](tests/06_Broadcast/README.md). Root fixed at zero, secure Libsodium BLOCKED, other eight configurations eligible. Nonzero campaign status deliberately reports incomplete coverage. Existing MPI libraries unchanged. Do not treat blocked as failed runtime or zero bandwidth. Explicit test only; --all unchanged.

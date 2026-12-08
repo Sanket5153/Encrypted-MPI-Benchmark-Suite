@@ -90,6 +90,57 @@ static int nonblocking(const char *test,int rank,int p,int n,int w,int it){
  free(sb);free(rb);return 0;
 }
 #endif
+#ifdef ENABLE_BROADCAST
+#ifdef SECURE_MPI
+#define BCAST MPI_SEC_Bcast
+#else
+#define BCAST MPI_Bcast
+#endif
+/* Root fixed to zero because upstream OpenSSL ignores the caller's root.
+ * No secure Libsodium executable is built or launched by the runner. */
+static void bc_guard(unsigned char *b,int n){
+ for(int i=0;i<32;i++)if(b[i]!=0xa5||b[n+32+i]!=0xa5){
+  fprintf(stderr,"DATA MISMATCH broadcast guard\n");MPI_Abort(MPI_COMM_WORLD,5);
+ }
+}
+static void bc_prepare(unsigned char *p,int n,int rank,int seq){
+ if(!rank)fill(p,n,0,seq);
+ else for(int i=0;i<n;i++)p[i]=(unsigned char)~pat(i,0,seq);
+}
+static void bc_checked(unsigned char *b,int n,int rank,int seq){
+ bc_prepare(b+32,n,rank,seq);
+ ck(BCAST(b+32,n,MPI_BYTE,0,MPI_COMM_WORLD));
+ check(b+32,n,0,seq);bc_guard(b,n);
+}
+static int broadcast_test(const char *test,int rank,int p,int n,int w,int it){
+ if((p!=2&&p!=4&&p!=8)||n<1||n>65536||w<0||it<1)return 2;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ unsigned char *b=malloc((size_t)n+64);if(!b)MPI_Abort(MPI_COMM_WORLD,3);
+ memset(b,0xa5,(size_t)n+64);
+ for(int j=0;j<8;j++)bc_checked(b,n,rank,j);
+ ck(MPI_Barrier(MPI_COMM_WORLD));
+ if(!strcmp(test,"bcverify")){
+  if(!rank)printf("EMBS_PASS,%d\n",n);
+ }else{
+  bc_prepare(b+32,n,rank,9);
+  for(int j=0;j<w;j++)ck(BCAST(b+32,n,MPI_BYTE,0,MPI_COMM_WORLD));
+  bc_prepare(b+32,n,rank,10);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  double t=MPI_Wtime();
+  for(int j=0;j<it;j++)ck(BCAST(b+32,n,MPI_BYTE,0,MPI_COMM_WORLD));
+  double elapsed=MPI_Wtime()-t,maxelapsed=0;
+  ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+  check(b+32,n,0,10);bc_guard(b,n);
+  bc_checked(b,n,rank,11);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  /* Logical delivered bytes, not physical network bandwidth. */
+  if(!rank)printf("EMBS_RESULT,broadcast,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)(p-1)*n*it/maxelapsed/1e6);
+ }
+ free(b);return 0;
+}
+#endif
 int main(int argc,char **argv){
  int rank,p,n,w,it,peer;double t,elapsed,maxelapsed;
  MPI_Init(&argc,&argv);MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&p);
@@ -98,6 +149,11 @@ int main(int argc,char **argv){
 #ifdef ENABLE_NONBLOCKING
  if(!strcmp(test,"nonblocking")||!strcmp(test,"nbverify")){
   int rc=nonblocking(test,rank,p,n,w,it);MPI_Finalize();return rc;
+ }
+#endif
+#ifdef ENABLE_BROADCAST
+ if(!strcmp(test,"broadcast")||!strcmp(test,"bcverify")){
+  int rc=broadcast_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
  }
 #endif
  int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");

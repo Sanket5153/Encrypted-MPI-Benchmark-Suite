@@ -38,8 +38,8 @@
   {
     "id": "broadcast",
     "folder": "06_Broadcast",
-    "description": "Secure broadcast; source audit and implementation required",
-    "status": "pending"
+    "description": "Root-zero broadcast, ranks 2/4/8; secure Libsodium explicitly BLOCKED",
+    "status": "experimental"
   },
   {
     "id": "allgather",
