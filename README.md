@@ -95,3 +95,7 @@ See [08 Alltoall](tests/08_Alltoall/README.md). Explicit benchmark, existing MPI
 ## Experimental Alltoallv (v0.4.4)
 
 See [09 Alltoallv](tests/09_Alltoallv/README.md). Positive variable counts, guarded displacements, actual remote plaintext throughput; explicit test only.
+
+## Experimental Wait (v0.4.5)
+
+See [10 Wait](tests/10_Wait/README.md). Secure receive completion only. Waitsome is declared upstream but no implementation was found; verify installed symbols. No fallback to ordinary Waitsome in secure mode.

@@ -58,5 +58,17 @@
     "folder": "09_Alltoallv",
     "description": "Positive variable cyclic byte counts, guarded displacements, 2/4/8 ranks; size is maximum count",
     "status": "experimental"
+  },
+  {
+    "id": "wait",
+    "folder": "10_Wait",
+    "status": "experimental",
+    "description": "Two-rank secure receive-only Wait, ordinary send Wait; Libsodium secure BLOCKED"
+  },
+  {
+    "id": "waitsome",
+    "folder": "11_Waitsome",
+    "status": "unavailable",
+    "description": "Declared upstream; no implementation found; inspect installed symbols before testing"
   }
 ]

@@ -1,0 +1,6 @@
+{
+  "id": "wait",
+  "folder": "10_Wait",
+  "status": "experimental",
+  "description": "Two-rank secure receive-only Wait, ordinary send Wait; Libsodium secure BLOCKED"
+}

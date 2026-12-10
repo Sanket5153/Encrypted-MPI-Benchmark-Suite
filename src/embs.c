@@ -11,7 +11,7 @@ extern void init_crypto(void);
 #define SEND MPI_Send
 #define RECV MPI_Recv
 #endif
-#ifdef ENABLE_NONBLOCKING
+#if defined(ENABLE_NONBLOCKING) || defined(ENABLE_WAIT)
 #ifdef SECURE_MPI
 #define ISEND MPI_SEC_Isend
 #define IRECV MPI_SEC_Irecv
@@ -86,6 +86,70 @@ static int nonblocking(const char *test,int rank,int p,int n,int w,int it){
   ck(MPI_Barrier(MPI_COMM_WORLD));
   /* One concurrent two-way exchange per iteration, NOT half RTT. */
   if(!rank)printf("EMBS_RESULT,nonblocking,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)p*n*it/maxelapsed/1e6);
+ }
+ free(sb);free(rb);return 0;
+}
+#endif
+#ifdef ENABLE_WAIT
+/* One outstanding receive and send. Secure Wait ONLY on receive, in posting order.
+ * Ordinary Wait completes already encrypted send. Never secure-wait a send.
+ * Real status and guard bytes required. */
+static void wt_exchange(int peer,unsigned char *s,unsigned char *r,int n){
+ MPI_Request req[2]; MPI_Status st[2];
+ ck(IRECV(r,n,MPI_BYTE,peer,20,MPI_COMM_WORLD,&req[0]));
+ ck(ISEND(s,n,MPI_BYTE,peer,20,MPI_COMM_WORLD,&req[1]));
+#ifdef SECURE_MPI
+ ck(MPI_SEC_Wait(&req[0],&st[0]));
+#else
+ ck(MPI_Wait(&req[0],&st[0]));
+#endif
+ ck(MPI_Wait(&req[1],&st[1]));
+ if(req[0]!=MPI_REQUEST_NULL||req[1]!=MPI_REQUEST_NULL)MPI_Abort(MPI_COMM_WORLD,4);
+}
+static void wt_guards(unsigned char *p,int n){
+ for(int i=0;i<32;i++)if(p[i]!=0xa5||p[n+32+i]!=0xa5){
+  fprintf(stderr,"DATA MISMATCH guard\n");MPI_Abort(MPI_COMM_WORLD,5);
+ }
+}
+static void wt_check(int rank,int peer,unsigned char *s,unsigned char *r,int n,int seq){
+ fill(s,n,rank,seq);
+ for(int i=0;i<n;i++)r[i]=(unsigned char)~pat(i,peer,seq);
+ wt_exchange(peer,s,r,n);
+ check(r,n,peer,seq);check(s,n,rank,seq);
+ wt_guards(s-32,n);wt_guards(r-32,n);
+}
+static int wait_test(const char *test,int rank,int p,int n,int w,int it){
+ if(p!=2||n<1||n>65536||w<0||it<1)return 2;
+ int peer=rank^1;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ unsigned char *sb=malloc((size_t)n+64),*rb=malloc((size_t)n+64);
+ if(!sb||!rb)MPI_Abort(MPI_COMM_WORLD,3);
+ memset(sb,0xa5,(size_t)n+64);memset(rb,0xa5,(size_t)n+64);
+ unsigned char *s=sb+32,*r=rb+32;
+ /* 501 consecutive checked exchanges at small sizes cross the upstream 499-slot wrap. */
+ if(!strcmp(test,"wtverify")){
+  int rounds=n<=64?501:3;
+  for(int j=0;j<rounds;j++)wt_check(rank,peer,s,r,n,j);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  if(!rank)printf("EMBS_PASS,%d\n",n);
+ }else{
+  for(int j=0;j<3;j++)wt_check(rank,peer,s,r,n,j);
+  fill(s,n,rank,7);
+  for(int j=0;j<w;j++)wt_exchange(peer,s,r,n);
+  /* Poison after warmup so a stale warmup result cannot pass the timed check. */
+  for(int i=0;i<n;i++)r[i]=(unsigned char)~pat(i,peer,7);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  double t=MPI_Wtime();
+  for(int j=0;j<it;j++)wt_exchange(peer,s,r,n);
+  double elapsed=MPI_Wtime()-t,maxelapsed=0;
+  ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+  check(r,n,peer,7);check(s,n,rank,7);wt_guards(sb,n);wt_guards(rb,n);
+  wt_check(rank,peer,s,r,n,9);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  /* One concurrent two-way exchange per iteration, NOT half RTT. */
+  if(!rank)printf("EMBS_RESULT,wait,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)p*n*it/maxelapsed/1e6);
  }
  free(sb);free(rb);return 0;
 }
@@ -364,6 +428,11 @@ int main(int argc,char **argv){
 #ifdef ENABLE_ALLTOALLV
  if(!strcmp(test,"alltoallv")||!strcmp(test,"avverify")){
   int rc=alltoallv_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
+ }
+#endif
+#ifdef ENABLE_WAIT
+ if(!strcmp(test,"wait")||!strcmp(test,"wtverify")){
+  int rc=wait_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
  }
 #endif
  int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");
