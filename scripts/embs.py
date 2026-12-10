@@ -72,7 +72,7 @@ def launch(mpi,env,exe,log,test,ranks,n,w,it):
     return row
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command',choices=['verify','build','run','report','list'])
+    p.add_argument('command',choices=['verify','build','run','report','list','profile'])
     p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
     p.add_argument('--backend',default=','.join(BACKENDS))
     p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended','nonblocking','broadcast','allgather','alltoall','alltoallv','wait'],default='pingpong')
@@ -84,7 +84,11 @@ def main():
     p.add_argument('--iterations',type=int,default=100)
     p.add_argument('--repetitions',type=int,default=3)
     p.add_argument('--input',type=pathlib.Path,help='result directory for report')
+    p.add_argument('--frequency',type=int,default=999,help='profile sampling frequency')
     a=p.parse_args()
+    if a.command=='profile':
+        from hardware_profile import profile
+        return profile(a,p,ROOT,BACKENDS,build,run,launch)
     if a.command=='list':
         catalog=json.loads((ROOT/'config/tests.json').read_text())
         print(f'{"TEST":<16} {"STATUS":<14} DIRECTORY / DESCRIPTION')
