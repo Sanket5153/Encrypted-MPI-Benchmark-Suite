@@ -87,3 +87,7 @@ See [06 Broadcast](tests/06_Broadcast/README.md). Root fixed at zero, secure Lib
 ## Experimental Allgather (v0.4.2)
 
 See [07 Allgather](tests/07_Allgather/README.md). Equal byte blocks, MPI_COMM_WORLD only, ranks 2/4/8, 64 KiB cap, all nine configurations eligible subject to preflight. Existing MPI libraries unchanged. --all unchanged.
+
+## Experimental Alltoall (v0.4.3)
+
+See [08 Alltoall](tests/08_Alltoall/README.md). Explicit benchmark, existing MPI installations unchanged. All nine eligible subject to preflight.

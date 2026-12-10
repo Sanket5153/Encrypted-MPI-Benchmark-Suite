@@ -1,7 +1,7 @@
 """Durable per-sample checkpoints; local-only metadata and CSV exports."""
 import csv,json,os,pathlib,sqlite3,subprocess,platform,sys,datetime,math
 TESTS=['pingpong','bandwidth','multipair']
-FOLDERS={'pingpong':'01_PingPong','bandwidth':'02_Bandwidth','multipair':'03_MultiPair','nonblocking':'05_NonBlocking','broadcast':'06_Broadcast','allgather':'07_Allgather'}
+FOLDERS={'pingpong':'01_PingPong','bandwidth':'02_Bandwidth','multipair':'03_MultiPair','nonblocking':'05_NonBlocking','broadcast':'06_Broadcast','allgather':'07_Allgather','alltoall':'08_Alltoall'}
 HEADER=['backend','mode','repetition','test','ranks','bytes','iterations','seconds','us_per_message','MBps']
 def result_directory(root,command,test,all_tests,ranks,max_size,now=None):
     """Name each new run by test, rank sweep, payload ceiling and local date/time."""
@@ -13,7 +13,7 @@ def result_directory(root,command,test,all_tests,ranks,max_size,now=None):
         label='All_Tests'
     else:
         label=test_folder(test,ranks)
-    if (command=='run' and (all_tests or test=='multipair')) or (command in ('run','verify') and test in ('broadcast','allgather')):
+    if (command=='run' and (all_tests or test=='multipair')) or (command in ('run','verify') and test in ('broadcast','allgather','alltoall')):
         label+='_Ranks-'+'-'.join(map(str,ranks))
     elif command!='build':
         label+='_Ranks-2'

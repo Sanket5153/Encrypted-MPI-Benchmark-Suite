@@ -1,6 +1,6 @@
 {
   "id": "alltoall",
   "folder": "08_Alltoall",
-  "description": "Secure alltoall; source audit and implementation required",
-  "status": "pending"
+  "description": "Distinct source/destination byte blocks; world communicator; 2/4/8 ranks",
+  "status": "experimental"
 }
