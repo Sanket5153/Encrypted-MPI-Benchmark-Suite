@@ -257,6 +257,85 @@ static int alltoall_test(const char *test,int rank,int p,int n,int w,int it){
  free(sb);free(rb);return 0;
 }
 #endif
+#ifdef ENABLE_ALLTOALLV
+#ifdef SECURE_MPI
+#define ALLTOALLV MPI_SEC_Alltoallv
+#else
+#define ALLTOALLV MPI_Alltoallv
+#endif
+/* Positive, asymmetric counts; n is the maximum per destination.
+ * Cyclic distance gives each rank one of each size; n=1 necessarily uniform.
+ * 16-byte gaps in both buffers detect writes outside individual blocks. */
+static int av_count(int src,int dst,int p,int n){
+ return 1+(int)(((long long)(n-1)*((dst-src+p)%p))/(p-1));
+}
+static void av_guard(unsigned char *b,int n){
+ for(int i=0;i<16;i++)if(b[i]!=0xa5||b[n+16+i]!=0xa5){
+  fprintf(stderr,"DATA MISMATCH alltoallv guard\n");MPI_Abort(MPI_COMM_WORLD,5);
+ }
+}
+static void av_prepare(unsigned char *s,unsigned char *r,int p,int rank,int seq,const int *sc,const int *sd,const int *rc,const int *rd,int sn,int rn){
+ memset(s,0xa5,sn);memset(r,0xa5,rn);
+ for(int q=0;q<p;q++){
+  fill(s+sd[q],sc[q],rank,seq+q*19);
+  for(int i=0;i<rc[q];i++)r[rd[q]+i]=(unsigned char)~pat(i,q,seq+rank*19);
+ }
+}
+static void av_check(unsigned char *s,unsigned char *r,int p,int rank,int seq,const int *sc,const int *sd,const int *rc,const int *rd,int sn,int rn){
+ for(int q=0;q<p;q++){
+  check(s+sd[q],sc[q],rank,seq+q*19);
+  check(r+rd[q],rc[q],q,seq+rank*19);
+  for(int i=0;i<16;i++)if(s[sd[q]+sc[q]+i]!=0xa5||r[rd[q]+rc[q]+i]!=0xa5){
+   fprintf(stderr,"DATA MISMATCH alltoallv gap\n");MPI_Abort(MPI_COMM_WORLD,5);
+  }
+ }
+ av_guard(s-16,sn);av_guard(r-16,rn);
+}
+static int alltoallv_test(const char *test,int rank,int p,int n,int w,int it){
+ if((p!=2&&p!=4&&p!=8)||n<1||n>65536||w<0||it<1)return 2;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ int sc[8],sd[8],rc[8],rd[8],sn=0,rn=0,remote=0,actual[8];
+ for(int q=0;q<p;q++){
+  sc[q]=av_count(rank,q,p,n);rc[q]=av_count(q,rank,p,n);
+  sd[q]=sn;rd[q]=rn;sn+=sc[q]+16;rn+=rc[q]+16;
+  if(q!=rank)remote+=sc[q];
+ }
+ ck(MPI_Alltoall(sc,1,MPI_INT,actual,1,MPI_INT,MPI_COMM_WORLD));
+ for(int q=0;q<p;q++)if(actual[q]!=rc[q])MPI_Abort(MPI_COMM_WORLD,6);
+ int total=0;ck(MPI_Allreduce(&remote,&total,1,MPI_INT,MPI_SUM,MPI_COMM_WORLD));
+ unsigned char *sb=malloc((size_t)sn+32),*rb=malloc((size_t)rn+32);
+ if(!sb||!rb)MPI_Abort(MPI_COMM_WORLD,3);
+ memset(sb,0xa5,(size_t)sn+32);memset(rb,0xa5,(size_t)rn+32);
+ unsigned char *s=sb+16,*r=rb+16;
+ for(int j=0;j<8;j++){
+  av_prepare(s,r,p,rank,j,sc,sd,rc,rd,sn,rn);
+  ck(ALLTOALLV(s,sc,sd,MPI_BYTE,r,rc,rd,MPI_BYTE,MPI_COMM_WORLD));
+  av_check(s,r,p,rank,j,sc,sd,rc,rd,sn,rn);
+ }
+ ck(MPI_Barrier(MPI_COMM_WORLD));
+ if(!strcmp(test,"avverify")){
+  if(!rank)printf("EMBS_PASS,%d\n",n);
+ }else{
+  av_prepare(s,r,p,rank,9,sc,sd,rc,rd,sn,rn);
+  for(int j=0;j<w;j++)ck(ALLTOALLV(s,sc,sd,MPI_BYTE,r,rc,rd,MPI_BYTE,MPI_COMM_WORLD));
+  av_prepare(s,r,p,rank,10,sc,sd,rc,rd,sn,rn);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  double t=MPI_Wtime();
+  for(int j=0;j<it;j++)ck(ALLTOALLV(s,sc,sd,MPI_BYTE,r,rc,rd,MPI_BYTE,MPI_COMM_WORLD));
+  double elapsed=MPI_Wtime()-t,maxelapsed=0;
+  ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+  av_check(s,r,p,rank,10,sc,sd,rc,rd,sn,rn);
+  av_prepare(s,r,p,rank,11,sc,sd,rc,rd,sn,rn);
+  ck(ALLTOALLV(s,sc,sd,MPI_BYTE,r,rc,rd,MPI_BYTE,MPI_COMM_WORLD));
+  av_check(s,r,p,rank,11,sc,sd,rc,rd,sn,rn);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  if(!rank)printf("EMBS_RESULT,alltoallv,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)total*it/maxelapsed/1e6);
+ }
+ free(sb);free(rb);return 0;
+}
+#endif
 int main(int argc,char **argv){
  int rank,p,n,w,it,peer;double t,elapsed,maxelapsed;
  MPI_Init(&argc,&argv);MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&p);
@@ -280,6 +359,11 @@ int main(int argc,char **argv){
 #ifdef ENABLE_ALLTOALL
  if(!strcmp(test,"alltoall")||!strcmp(test,"atverify")){
   int rc=alltoall_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
+ }
+#endif
+#ifdef ENABLE_ALLTOALLV
+ if(!strcmp(test,"alltoallv")||!strcmp(test,"avverify")){
+  int rc=alltoallv_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
  }
 #endif
  int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");

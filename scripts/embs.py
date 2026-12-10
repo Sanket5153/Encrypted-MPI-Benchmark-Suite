@@ -35,7 +35,7 @@ def linkage(path,lib,directory,env,log):
         if len(parts)>2 and parts[0].startswith(lib) and parts[1]=='=>':
             if pathlib.Path(parts[2]).resolve().parent==directory.resolve():return
     raise RuntimeError('incorrect/missing '+lib+' for '+str(path))
-def build(base,name,b,mode,log,nonblocking=False,broadcast=False,allgather=False,alltoall=False):
+def build(base,name,b,mode,log,nonblocking=False,broadcast=False,allgather=False,alltoall=False,alltoallv=False):
     if broadcast and name=='libsodium' and mode=='secure':raise RuntimeError('blocked unsafe secure Libsodium broadcast')
     mpi,crypto,env=environment(base,b)
     info=run([mpi/'bin/mpiname','-a'],env,log)
@@ -52,19 +52,20 @@ def build(base,name,b,mode,log,nonblocking=False,broadcast=False,allgather=False
     if broadcast and mode=='secure' and 'MPI_SEC_Bcast' not in symbols:raise RuntimeError('missing secure broadcast API')
     if allgather and mode=='secure' and 'MPI_SEC_Allgather' not in symbols:raise RuntimeError('missing secure allgather API')
     if alltoall and mode=='secure' and 'MPI_SEC_Alltoall' not in symbols:raise RuntimeError('missing secure alltoall API')
-    exe=ROOT/'bin'/name/mode/('embs_at' if alltoall else 'embs_ag' if allgather else 'embs_bc' if broadcast else 'embs_nb' if nonblocking else 'embs');exe.parent.mkdir(parents=True,exist_ok=True)
-    run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),*(['-DENABLE_NONBLOCKING'] if nonblocking else []),*(['-DENABLE_BROADCAST'] if broadcast else []),*(['-DENABLE_ALLGATHER'] if allgather else []),*(['-DENABLE_ALLTOALL'] if alltoall else []),ROOT/'src/embs.c','-o',exe],env,log)
+    if alltoallv and mode=='secure' and 'MPI_SEC_Alltoallv' not in symbols:raise RuntimeError('missing secure alltoallv API')
+    exe=ROOT/'bin'/name/mode/('embs_av' if alltoallv else 'embs_at' if alltoall else 'embs_ag' if allgather else 'embs_bc' if broadcast else 'embs_nb' if nonblocking else 'embs');exe.parent.mkdir(parents=True,exist_ok=True)
+    run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),*(['-DENABLE_NONBLOCKING'] if nonblocking else []),*(['-DENABLE_BROADCAST'] if broadcast else []),*(['-DENABLE_ALLGATHER'] if allgather else []),*(['-DENABLE_ALLTOALL'] if alltoall else []),*(['-DENABLE_ALLTOALLV'] if alltoallv else []),ROOT/'src/embs.c','-o',exe],env,log)
     linkage(exe,'libmpi.so',mpi/'lib',env,log)
     if crypto:linkage(exe,b['library'],crypto,env,log)
     return mpi,env,exe
 def launch(mpi,env,exe,log,test,ranks,n,w,it):
     out=run([mpi/'bin/mpiexec','-n',ranks,exe,test,n,w,it],env,log)
     if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed|Encryption failed|error in encryption|Decryption failed',out,re.I):raise RuntimeError('validation error')
-    marker='EMBS_PASS,' if test in ('verify','nbverify','bcverify','agverify','atverify') else 'EMBS_RESULT,'
+    marker='EMBS_PASS,' if test in ('verify','nbverify','bcverify','agverify','atverify','avverify') else 'EMBS_RESULT,'
     rows=[l.split(',')[1:] for l in out.splitlines() if l.startswith(marker)]
     if len(rows)!=1:raise RuntimeError('missing or duplicate result marker')
     row=rows[0]
-    if test in ('verify','nbverify','bcverify','agverify','atverify'):
+    if test in ('verify','nbverify','bcverify','agverify','atverify','avverify'):
         if row!=[str(n)]:raise RuntimeError('unexpected correctness marker')
     elif len(row)!=7 or row[:4]!=[test,str(ranks),str(n),str(it)]:raise RuntimeError('unexpected timing marker')
     return row
@@ -73,7 +74,7 @@ def main():
     p.add_argument('command',choices=['verify','build','run','report','list'])
     p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
     p.add_argument('--backend',default=','.join(BACKENDS))
-    p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended','nonblocking','broadcast','allgather','alltoall'],default='pingpong')
+    p.add_argument('--test',choices=['pingpong','bandwidth','multipair','extended','nonblocking','broadcast','allgather','alltoall','alltoallv'],default='pingpong')
     p.add_argument('--all',action='store_true')
     p.add_argument('--resume',type=pathlib.Path,help='resume an existing run with identical settings')
     p.add_argument('--ranks',default='2,4,8')
@@ -113,6 +114,10 @@ def main():
         if a.all:p.error('alltoall is explicit; do not combine with --all')
         if a.max_size>65536:p.error('alltoall requires --max-size <= 65536')
         if any(n not in ('2','4','8') for n in a.ranks.split(',')):p.error('alltoall supports ranks 2,4,8 only')
+    if a.test=='alltoallv':
+        if a.all:p.error('alltoallv is explicit; do not combine with --all')
+        if a.max_size>65536:p.error('alltoallv requires --max-size <= 65536')
+        if any(n not in ('2','4','8') for n in a.ranks.split(',')):p.error('alltoallv supports ranks 2,4,8 only')
     names=a.backend.split(',')
     if any(n not in BACKENDS for n in names):p.error('unknown backend')
     if not 1<=a.max_size<=1048576 or a.warmup<0 or a.iterations<1 or a.repetitions<1:p.error('invalid limits')
@@ -146,16 +151,16 @@ def main():
                 failures+=1
                 continue
             try:
-                mpi,env,exe=build(a.root,name,b,mode,log,a.test=='nonblocking',a.test=='broadcast',a.test=='allgather',a.test=='alltoall')
+                mpi,env,exe=build(a.root,name,b,mode,log,a.test=='nonblocking',a.test=='broadcast',a.test=='allgather',a.test=='alltoall',a.test=='alltoallv')
                 if a.command!='build':
-                    if a.test in ('broadcast','allgather','alltoall'):
+                    if a.test in ('broadcast','allgather','alltoall','alltoallv'):
                         for r in ranks:
-                            for n in sizes:launch(mpi,env,exe,log,'atverify' if a.test=='alltoall' else 'agverify' if a.test=='allgather' else 'bcverify',r,n,0,1)
+                            for n in sizes:launch(mpi,env,exe,log,'avverify' if a.test=='alltoallv' else 'atverify' if a.test=='alltoall' else 'agverify' if a.test=='allgather' else 'bcverify',r,n,0,1)
                     else:
                         for n in (sizes if a.test=='nonblocking' else checks):launch(mpi,env,exe,log,'nbverify' if a.test=='nonblocking' else 'verify',2,n,0,1)
                 if a.command=='run':
                     for test in tests:
-                        for r in (ranks if test in ('multipair','broadcast','allgather','alltoall') else [2]):
+                        for r in (ranks if test in ('multipair','broadcast','allgather','alltoall','alltoallv') else [2]):
                             for n in sizes:
                                 for rep in range(1,a.repetitions+1):
                                     key=(name,mode,rep,test,r,n)

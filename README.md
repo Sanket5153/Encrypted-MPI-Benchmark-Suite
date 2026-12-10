@@ -91,3 +91,7 @@ See [07 Allgather](tests/07_Allgather/README.md). Equal byte blocks, MPI_COMM_WO
 ## Experimental Alltoall (v0.4.3)
 
 See [08 Alltoall](tests/08_Alltoall/README.md). Explicit benchmark, existing MPI installations unchanged. All nine eligible subject to preflight.
+
+## Experimental Alltoallv (v0.4.4)
+
+See [09 Alltoallv](tests/09_Alltoallv/README.md). Positive variable counts, guarded displacements, actual remote plaintext throughput; explicit test only.

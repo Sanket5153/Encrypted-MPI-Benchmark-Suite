@@ -1,6 +1,6 @@
 {
   "id": "alltoallv",
   "folder": "09_Alltoallv",
-  "description": "Secure alltoallv; source audit and implementation required",
-  "status": "pending"
+  "description": "Positive variable cyclic byte counts, guarded displacements, 2/4/8 ranks; size is maximum count",
+  "status": "experimental"
 }
