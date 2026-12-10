@@ -83,3 +83,7 @@ Start with verification across all nine configurations, then small performance p
 ## Experimental Broadcast (v0.4.1)
 
 See [06 Broadcast](tests/06_Broadcast/README.md). Root fixed at zero, secure Libsodium BLOCKED, other eight configurations eligible. Nonzero campaign status deliberately reports incomplete coverage. Existing MPI libraries unchanged. Do not treat blocked as failed runtime or zero bandwidth. Explicit test only; --all unchanged.
+
+## Experimental Allgather (v0.4.2)
+
+See [07 Allgather](tests/07_Allgather/README.md). Equal byte blocks, MPI_COMM_WORLD only, ranks 2/4/8, 64 KiB cap, all nine configurations eligible subject to preflight. Existing MPI libraries unchanged. --all unchanged.

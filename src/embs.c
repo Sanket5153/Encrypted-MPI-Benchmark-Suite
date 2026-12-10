@@ -141,6 +141,62 @@ static int broadcast_test(const char *test,int rank,int p,int n,int w,int it){
  free(b);return 0;
 }
 #endif
+#ifdef ENABLE_ALLGATHER
+#ifdef SECURE_MPI
+#define ALLGATHER MPI_SEC_Allgather
+#else
+#define ALLGATHER MPI_Allgather
+#endif
+static void ag_guard(unsigned char *b,int n){
+ for(int i=0;i<32;i++)if(b[i]!=0xa5||b[n+32+i]!=0xa5){
+  fprintf(stderr,"DATA MISMATCH allgather guard\n");MPI_Abort(MPI_COMM_WORLD,5);
+ }
+}
+static void ag_prepare(unsigned char *s,unsigned char *r,int n,int p,int rank,int seq){
+ fill(s,n,rank,seq);
+ for(int q=0;q<p;q++)for(int i=0;i<n;i++)r[q*n+i]=(unsigned char)~pat(i,q,seq);
+}
+static void ag_check(unsigned char *s,unsigned char *r,int n,int p,int rank,int seq){
+ check(s,n,rank,seq);
+ for(int q=0;q<p;q++)check(r+q*n,n,q,seq);
+ ag_guard(s-32,n);ag_guard(r-32,p*n);
+}
+static int allgather_test(const char *test,int rank,int p,int n,int w,int it){
+ if((p!=2&&p!=4&&p!=8)||n<1||n>65536||w<0||it<1)return 2;
+#ifdef SECURE_MPI
+ init_crypto();
+#endif
+ unsigned char *sb=malloc((size_t)n+64),*rb=malloc((size_t)p*n+64);
+ if(!sb||!rb)MPI_Abort(MPI_COMM_WORLD,3);
+ memset(sb,0xa5,(size_t)n+64);memset(rb,0xa5,(size_t)p*n+64);
+ unsigned char *s=sb+32,*r=rb+32;
+ for(int j=0;j<8;j++){
+  ag_prepare(s,r,n,p,rank,j);
+  ck(ALLGATHER(s,n,MPI_BYTE,r,n,MPI_BYTE,MPI_COMM_WORLD));
+  ag_check(s,r,n,p,rank,j);
+ }
+ ck(MPI_Barrier(MPI_COMM_WORLD));
+ if(!strcmp(test,"agverify")){
+  if(!rank)printf("EMBS_PASS,%d\n",n);
+ }else{
+  ag_prepare(s,r,n,p,rank,9);
+  for(int j=0;j<w;j++)ck(ALLGATHER(s,n,MPI_BYTE,r,n,MPI_BYTE,MPI_COMM_WORLD));
+  ag_prepare(s,r,n,p,rank,10);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  double t=MPI_Wtime();
+  for(int j=0;j<it;j++)ck(ALLGATHER(s,n,MPI_BYTE,r,n,MPI_BYTE,MPI_COMM_WORLD));
+  double elapsed=MPI_Wtime()-t,maxelapsed=0;
+  ck(MPI_Reduce(&elapsed,&maxelapsed,1,MPI_DOUBLE,MPI_MAX,0,MPI_COMM_WORLD));
+  ag_check(s,r,n,p,rank,10);
+  ag_prepare(s,r,n,p,rank,11);
+  ck(ALLGATHER(s,n,MPI_BYTE,r,n,MPI_BYTE,MPI_COMM_WORLD));
+  ag_check(s,r,n,p,rank,11);
+  ck(MPI_Barrier(MPI_COMM_WORLD));
+  if(!rank)printf("EMBS_RESULT,allgather,%d,%d,%d,%.9f,%.6f,%.6f\n",p,n,it,maxelapsed,maxelapsed*1e6/it,(double)p*(p-1)*n*it/maxelapsed/1e6);
+ }
+ free(sb);free(rb);return 0;
+}
+#endif
 int main(int argc,char **argv){
  int rank,p,n,w,it,peer;double t,elapsed,maxelapsed;
  MPI_Init(&argc,&argv);MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&p);
@@ -154,6 +210,11 @@ int main(int argc,char **argv){
 #ifdef ENABLE_BROADCAST
  if(!strcmp(test,"broadcast")||!strcmp(test,"bcverify")){
   int rc=broadcast_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
+ }
+#endif
+#ifdef ENABLE_ALLGATHER
+ if(!strcmp(test,"allgather")||!strcmp(test,"agverify")){
+  int rc=allgather_test(test,rank,p,n,w,it);MPI_Finalize();return rc;
  }
 #endif
  int verify=!strcmp(test,"verify"),bw=!strcmp(test,"bandwidth"),multi=!strcmp(test,"multipair");

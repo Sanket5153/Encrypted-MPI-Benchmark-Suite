@@ -1,6 +1,6 @@
 {
   "id": "allgather",
   "folder": "07_Allgather",
-  "description": "Secure allgather; source audit and implementation required",
-  "status": "pending"
+  "description": "Equal contiguous byte blocks, world communicator, ranks 2/4/8; runtime validation required",
+  "status": "experimental"
 }

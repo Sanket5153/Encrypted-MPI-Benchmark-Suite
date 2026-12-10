@@ -11,6 +11,8 @@ class LayoutTests(unittest.TestCase):
         for command,test,all_tests,ranks,size,folder,suffix in [
             ('run','multipair',False,[16,24,32,48],65536,'03.1_Extended_Scalability','_Ranks-16-24-32-48_Max-64KiB'),
             ('run','multipair',False,[2,4,8],65536,'03_MultiPair','_Ranks-2-4-8_Max-64KiB'),
+            ('run','allgather',False,[2,4,8],65536,'07_Allgather','_Ranks-2-4-8_Max-64KiB'),
+            ('verify','allgather',False,[2,4,8],64,'00_Correctness_Verification','_Ranks-2-4-8_Max-64B'),
             ('run','broadcast',False,[2,4,8],65536,'06_Broadcast','_Ranks-2-4-8_Max-64KiB'),
             ('verify','broadcast',False,[2,4,8],64,'00_Correctness_Verification','_Ranks-2-4-8_Max-64B'),
             ('run','nonblocking',False,[2],65536,'05_NonBlocking','_Ranks-2_Max-64KiB'),
