@@ -99,21 +99,25 @@ def profile(a,p,root,backends,build,run,launch):
                 static.append([name,mode,str(lib),*[compiled[c] for c in CATEGORIES]])
                 launch(mpi,env,exe,log,'verify',2,a.max_size,0,1)
                 for rep in range(1,a.repetitions+1):
-                    # Each rank records itself; unique mktemp avoids PID collisions.
+                    # Record launcher and inherited local descendants, without a rank wrapper.
                     repdir=folder/('rep_'+str(rep));repdir.mkdir()
-                    env['EMBS_PROFILE_DIR']=str(repdir)
-                    env['EMBS_PROFILE_FREQ']=str(a.frequency)
-                    wrapper='set -eu; f=$(mktemp "$EMBS_PROFILE_DIR/rank_XXXXXX.data"); exec perf record -q -e cycles:u -F "$EMBS_PROFILE_FREQ" -o "$f" -- "$@"'
-                    out=run([mpi/'bin/mpiexec','-n',2,'/bin/bash','-c',wrapper,'embs-profile',exe,a.test,a.max_size,a.warmup,a.iterations],env,log,timeout=240)
+                    item=repdir/'local_mpi.data'
+                    perf_env=os.environ.copy()
+                    # Keep system perf separate from the selected MPI crypto loader environment.
+                    for k in ('LD_LIBRARY_PATH','LD_PRELOAD','LD_AUDIT'):perf_env.pop(k,None)
+                    launch_env=['/usr/bin/env','LD_LIBRARY_PATH='+env['LD_LIBRARY_PATH'],'PATH='+env['PATH'],'MV2_USE_SHARED_MEM=1','MV2_ENABLE_AFFINITY=1']
+                    for k in perf_env:
+                        if k.startswith(('MV2_','HYDRA_','MPICH_','OMPI_','I_MPI_')):launch_env[1:1]=['-u',k]
+                    out=run(['perf','record','-e','cycles:u','-F',a.frequency,'-o',item,'--',*launch_env,mpi/'bin/mpiexec','-n',2,exe,a.test,a.max_size,a.warmup,a.iterations],perf_env,log,timeout=240)
                     if re.search(r'Tag Verify Failed|HashVerificationFailed|DATA MISMATCH|Decryption error|Authentication failed|Encryption failed|error in encryption|Decryption failed',out,re.I):raise RuntimeError('profile workload validation error')
                     markers=[l.split(',')[1:] for l in out.splitlines() if l.startswith('EMBS_RESULT,')]
                     if len(markers)!=1 or markers[0][:4]!=[a.test,'2',str(a.max_size),str(a.iterations)]:raise RuntimeError('missing or wrong timing marker')
-                    data=sorted(repdir.glob('rank_*.data'))
-                    if len(data)!=2:raise RuntimeError('expected two per-rank profiles')
+                    data=[item]
+                    if not item.is_file() or not item.stat().st_size:raise RuntimeError('missing inherited profile')
                     for item in data:
-                        sample=run(['perf','script','-i',item,'-F','ip,sym,symoff,dso'],env,log,timeout=120)
+                        sample=run(['perf','script','-i',item,'-F','ip,sym,symoff,dso'],perf_env,log,timeout=120)
                         item.with_suffix('.samples.txt').write_text(sample)
-                        report=run(['perf','report','-i',item,'--stdio','--sort','dso,symbol'],env,log,timeout=120)
+                        report=run(['perf','report','-i',item,'--stdio','--sort','dso,symbol'],perf_env,log,timeout=120)
                         item.with_suffix('.report.txt').write_text(report)
                         total,crypto,mapped,counts,ev,hot=parse_samples(sample.splitlines(),lib,symbols,instructions)
                         if not total:raise RuntimeError('no parseable cycle samples')
@@ -126,10 +130,10 @@ def profile(a,p,root,backends,build,run,launch):
             print(*statuses[-1],flush=True)
     writecsv(dest/'summary.csv',['backend','mode','status','detail'],statuses)
     writecsv(dest/'static_instructions.csv',['backend','mode','library',*CATEGORIES],static)
-    header=['backend','mode','repetition','rank_file','all_samples','crypto_dso_samples','mapped_crypto_samples',*CATEGORIES]
+    header=['backend','mode','repetition','recording','all_samples','crypto_dso_samples','mapped_crypto_samples',*CATEGORIES]
     writecsv(dest/'runtime_instructions.csv',header,summary)
-    writecsv(dest/'instruction_evidence.csv',['backend','mode','repetition','rank_file','category','symbol','elf_address','assembly','samples'],evidence)
-    writecsv(dest/'hot_crypto_symbols.csv',['backend','mode','repetition','rank_file','symbol','samples'],hots)
+    writecsv(dest/'instruction_evidence.csv',['backend','mode','repetition','recording','category','symbol','elf_address','assembly','samples'],evidence)
+    writecsv(dest/'hot_crypto_symbols.csv',['backend','mode','repetition','recording','symbol','samples'],hots)
     groups=defaultdict(Counter)
     for row in summary:
         groups[(row[0],row[1])].update(dict(zip(header[4:],row[4:])))
@@ -141,6 +145,6 @@ def profile(a,p,root,backends,build,run,launch):
     writecsv(dest/'runtime_summary.csv',vh,verdict)
     def table(head,rows):
         return '<table><tr>'+''.join('<th>'+html.escape(str(x))+'</th>' for x in head)+'</tr>'+''.join('<tr>'+''.join('<td>'+html.escape(str(x))+'</td>' for x in row)+'</tr>' for row in rows)+'</table>'
-    (dest/'Runtime_Report.html').write_text('<!doctype html><meta charset="utf-8"><title>EMBS instruction profiling</title><style>body{font:15px system-ui;margin:25px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style><h1>EMBS runtime instruction report</h1><p>Cycle IP samples attributed to exact crypto DSO, mapped by unique symbol plus offset to objdump instruction. Sampling skid possible. NOT SAMPLED does not establish absence. Categories overlap; AVX2 integer subset is conservative, EVEX vector includes narrower AVX-512 forms. Counts are samples, not retired instructions. Whole process including initialization and warmup. Partial failures are not valid full results.</p><h2>CPU flags</h2><p>'+html.escape(' '.join(sorted(flags & {'aes','pclmulqdq','avx','avx2','avx512f','avx512vl','vaes','vpclmulqdq'})))+'</p><h2>Runtime verdict</h2>'+table(vh,verdict)+'<h2>Static compiled instructions</h2>'+table(['backend','mode','library',*CATEGORIES],static)+'<h2>Files</h2><p><a href="instruction_evidence.csv">Instruction evidence</a> · <a href="runtime_instructions.csv">Per-rank sample counts</a> · <a href="hot_crypto_symbols.csv">Hot symbols</a> · <a href="summary.csv">Status</a></p>')
+    (dest/'Runtime_Report.html').write_text('<!doctype html><meta charset="utf-8"><title>EMBS instruction profiling</title><style>body{font:15px system-ui;margin:25px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style><h1>EMBS runtime instruction report</h1><p>Local inherited cycle IP samples attributed to exact crypto DSO (launcher descendants; not a rank-separated recording), mapped by unique symbol plus offset to objdump instruction. Sampling skid possible. NOT SAMPLED does not establish absence. Categories overlap; AVX2 integer subset is conservative, EVEX vector includes narrower AVX-512 forms. Counts are samples, not retired instructions. Whole process including initialization and warmup. Partial failures are not valid full results.</p><h2>CPU flags</h2><p>'+html.escape(' '.join(sorted(flags & {'aes','pclmulqdq','avx','avx2','avx512f','avx512vl','vaes','vpclmulqdq'})))+'</p><h2>Runtime verdict</h2>'+table(vh,verdict)+'<h2>Static compiled instructions</h2>'+table(['backend','mode','library',*CATEGORIES],static)+'<h2>Files</h2><p><a href="instruction_evidence.csv">Instruction evidence</a> · <a href="runtime_instructions.csv">Inherited recording sample counts</a> · <a href="hot_crypto_symbols.csv">Hot symbols</a> · <a href="summary.csv">Status</a></p>')
     print('Report:',dest/'Runtime_Report.html',flush=True)
     return int(failed)
