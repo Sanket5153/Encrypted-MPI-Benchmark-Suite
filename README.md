@@ -4,6 +4,10 @@
 
 Development candidate v0.4.0 — campaign runner changes require target-system validation. Research tooling for comparing ordinary MVAPICH2 2.3 with experimental BoringSSL, OpenSSL, Libsodium and Crypto++ MPI variants.
 
+## Interactive quick start
+
+Run `./embs.sh` in a terminal (no arguments). On first use, confirm the local installation and source paths; settings are saved to Git-ignored `config/local.json`. Use the numbered menus to install, verify, benchmark, profile, inspect compilation reports and change settings. Multiple profiles, implementations and tests can be selected with comma-separated numbers. Only registered PASS entries are offered for optimized profiles. Original installations remain available in legacy mode. The menu prints each exact command and asks for confirmation before execution. `0` returns to the previous menu; `back` cancels parameter entry. Existing command-line commands remain supported for batch jobs. See [installation guide](docs/Installation_Guide.md). The comparative menu selects and inspects runs; automatic cross-profile speedup calculation is not implemented yet.
+
 ## Quick start
 
 Clone inside the Benchmarks directory of an installation root containing 01_Baseline through 05_CryptoPP, then:
