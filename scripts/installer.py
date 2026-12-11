@@ -117,6 +117,40 @@ def copy_source(src,dst,mpi=False):
         if p.is_symlink() and not p.resolve().is_relative_to(dst.resolve()):
             raise RuntimeError('Source symlink escapes new tree: '+str(p))
 
+
+BORINGSSL_REVISION = '98ad4d77e372919980ae6cbcd19e928b8f80ce47'
+BORINGSSL_URL = 'https://github.com/google/boringssl.git'
+
+def boringssl_source(root, original, env):
+    """Fetch the pinned compatibility candidate once, never modify old sources."""
+    cache=root/'downloads'/('boringssl-'+BORINGSSL_REVISION)
+    log=root/'reports'/'BoringSSL_download.log'
+    if not shutil.which('git',path=env['PATH']):
+        raise RuntimeError('Missing git for BoringSSL source download')
+    if not cache.exists():
+        tmp=cache.with_name(cache.name+'.partial-'+str(time.time_ns()))
+        tmp.mkdir()
+        command(['git','init',str(tmp)],root,env,log)
+        command(['git','-C',tmp,'remote','add','origin',BORINGSSL_URL],root,env,log)
+        command(['git','-C',tmp,'fetch','--depth=1','origin',BORINGSSL_REVISION],root,env,log)
+        command(['git','-C',tmp,'checkout','--detach','FETCH_HEAD'],root,env,log)
+        validate_boringssl(tmp,root,env,log)
+        tmp.rename(cache)
+    validate_boringssl(cache,root,env,log)
+    return cache
+
+def validate_boringssl(cache,root,env,log):
+    revision=command(['git','-C',cache,'rev-parse','HEAD'],root,env,log,True).strip()
+    if revision!=BORINGSSL_REVISION:
+        raise RuntimeError('Unexpected BoringSSL source revision: '+revision)
+    dirty=command(['git','-C',cache,'status','--porcelain','--untracked-files=all'],root,env,log,True)
+    if dirty.strip():
+        raise RuntimeError('BoringSSL cached source is modified; preserve it and use a fresh cache')
+    for rel in ('CMakeLists.txt','crypto/CMakeLists.txt','include/openssl/aead.h','third_party/googletest/src/gtest-all.cc'):
+        if not (cache/rel).is_file():
+            raise RuntimeError('Incomplete BoringSSL candidate: '+rel)
+
+
 def patch_mpi(src):
     for rel in ('src/mpid/ch3/channels/common/src/util/error_handling.c','src/pm/mpirun/mpispawn.c'):
         p=src/rel
@@ -148,7 +182,17 @@ def build_crypto(name,src,base,flags,env,jobs,forbidden):
         command([prefix/'bin/openssl','version','-a'],src,dict(e,LD_LIBRARY_PATH=str(lib)),logs/'crypto_version.log')
     elif name=='boringssl':
         b=base/'builds'/'boringssl'; b.mkdir()
-        command(['cmake','-S',src,'-B',b,'-DBUILD_SHARED_LIBS=ON','-DCMAKE_BUILD_TYPE=Release',
+        # Old source treats all warnings as errors; GCC 11 introduces new warnings.
+        # Apply the same compatibility change for every profile, to the private copy only.
+        cmake_file=src/'CMakeLists.txt'
+        original_text=cmake_file.read_text()
+        patched=original_text.replace('-Werror -Wformat=2','-Wformat=2')
+        if patched!=original_text:
+            cmake_file.write_text(patched)
+        (base/'reports'/'boringssl_compatibility.txt').write_text(
+            'Removed global -Werror from private source copy (if present). Warnings remain enabled.\n'
+            'Revision: '+BORINGSSL_REVISION+'\n')
+        command(['cmake','-G','Unix Makefiles','-S',src,'-B',b,'-DBUILD_SHARED_LIBS=ON','-DCMAKE_BUILD_TYPE=Release',
                  '-DCMAKE_C_COMPILER=gcc','-DCMAKE_CXX_COMPILER=g++',
                  '-DCMAKE_C_FLAGS='+f,'-DCMAKE_CXX_FLAGS='+f,
                  '-DCMAKE_C_FLAGS_RELEASE='+f+' -DNDEBUG','-DCMAKE_CXX_FLAGS_RELEASE='+f+' -DNDEBUG',
@@ -156,7 +200,7 @@ def build_crypto(name,src,base,flags,env,jobs,forbidden):
         command(['cmake','--build',b,'--target','crypto','--','-j'+str(jobs),'VERBOSE=1'],src,e,logs/'crypto_make.log')
         lib.mkdir(parents=True,exist_ok=True)
         shutil.copytree(src/'include',prefix/'include',dirs_exist_ok=True)
-        candidates=list((b/'crypto').glob('libcrypto.so*'))
+        candidates=list((b/'crypto').glob('libcrypto.so*')) or list(b.glob('libcrypto.so*'))
         if not candidates: raise RuntimeError('BoringSSL shared library missing')
         for p in candidates: shutil.copy2(p,lib/p.name)
         shutil.copy2(b/'compile_commands.json',base/'reports'/'crypto_compile_commands.json')
@@ -356,7 +400,7 @@ def main(argv=None):
                     b=current_report(name,base,current)
                 else:
                     needed=['gcc','g++','gfortran','make','ldd','nm']
-                    if name=='boringssl': needed+=['cmake']
+                    if name=='boringssl': needed+=['cmake','git','go','perl']
                     for tool in needed:
                         if not shutil.which(tool,path=env['PATH']): raise RuntimeError('Missing dependency '+tool)
                     command(['gcc',*flags,'-x','c','-c','/dev/null','-o',base/'builds'/'flag_probe.o'],base,env,base/'logs'/'preflight.log')
@@ -366,7 +410,15 @@ def main(argv=None):
                     crypto=None
                     if name!='baseline':
                         cs=base/'sources'/SOURCES[name]
-                        copy_source(original/SOURCES[name],cs)
+                        if name=='boringssl':
+                            candidate=boringssl_source(root,original,env)
+                            copy_source(candidate,cs)
+                            meta['crypto_source_revision']=BORINGSSL_REVISION
+                            meta['crypto_source_url']=BORINGSSL_URL
+                            meta['crypto_source_note']='2019 compatibility candidate; exact historical revision not established'
+                            b['crypto_source_revision']=BORINGSSL_REVISION
+                        else:
+                            copy_source(original/SOURCES[name],cs)
                         meta['crypto_source_sha256']=source_digest(cs)
                         crypto=build_crypto(name,cs,base,flags,env,jobs,(original,current,baseline))
                         meta['crypto_flags']=evidence(base/'logs'/'crypto_make.log',flags)
