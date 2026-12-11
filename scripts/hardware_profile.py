@@ -63,7 +63,7 @@ def writecsv(path,header,rows):
     with path.open('w',newline='') as f:
         w=csv.writer(f);w.writerow(header);w.writerows(rows)
 
-def profile(a,p,root,backends,build,run,launch):
+def profile(a,p,root,backends,build,run,launch,result_root=None):
     if a.test not in ('pingpong','bandwidth') or a.all or a.resume or a.input:p.error('profile supports explicit pingpong or bandwidth only')
     if a.ranks not in ('2','2,4,8') or len(os.sched_getaffinity(0))<2:p.error('profile uses two local ranks')
     if not 1<=a.max_size<=1048576 or not 0<=a.warmup<=10000 or not 1<=a.iterations<=100000 or not 1<=a.repetitions<=5 or not 99<=a.frequency<=4000:p.error('invalid profile bounds')
@@ -73,7 +73,7 @@ def profile(a,p,root,backends,build,run,launch):
     if not names:p.error('profile requires a crypto backend')
     for tool in ('perf','objdump','ldd'):
         if not shutil.which(tool):p.error('missing '+tool)
-    dest=root/'results'/'12_Hardware_Profiling'/('Run_'+datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')+'_'+a.test)
+    dest=(result_root or root/'results')/'12_Hardware_Profiling'/('Run_'+datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')+'_'+a.test)
     dest.mkdir(parents=True)
     print('Results:',dest,flush=True)
     for tool,args in [('lscpu',[]),('perf',['--version']),('perf',['list']),('objdump',['--version'])]:

@@ -4,6 +4,8 @@ import argparse,csv,datetime,json,os,pathlib,re,subprocess,sys,signal,hashlib,fc
 from campaign import Campaign, TESTS, result_directory, test_folder
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 BACKENDS=json.loads((ROOT/'config/backends.json').read_text())
+PROFILE=None
+BIN_ROOT=ROOT/'bin'
 def run(cmd,env,log,timeout=180):
     with log.open('a') as f:
         f.write('\n$ '+repr([str(x) for x in cmd])+'\n');f.flush()
@@ -20,7 +22,7 @@ def run(cmd,env,log,timeout=180):
     if p.returncode:raise RuntimeError(f'exit {p.returncode}: {cmd[0]}')
     return out
 def environment(base,b):
-    prefix=(base/b['directory']).resolve();mpi=prefix/'install'
+    prefix=(base/b['directory']).resolve();mpi=prefix/b.get('mpi','install')
     crypto=prefix/b['crypto'] if 'crypto' in b else None
     env=os.environ.copy()
     for k in list(env):
@@ -54,7 +56,7 @@ def build(base,name,b,mode,log,nonblocking=False,broadcast=False,allgather=False
     if alltoall and mode=='secure' and 'MPI_SEC_Alltoall' not in symbols:raise RuntimeError('missing secure alltoall API')
     if alltoallv and mode=='secure' and 'MPI_SEC_Alltoallv' not in symbols:raise RuntimeError('missing secure alltoallv API')
     if wait and mode=='secure' and not {'MPI_SEC_Isend','MPI_SEC_Irecv','MPI_SEC_Wait'}<=symbols:raise RuntimeError('missing secure wait API')
-    exe=ROOT/'bin'/name/mode/('embs_wt' if wait else 'embs_av' if alltoallv else 'embs_at' if alltoall else 'embs_ag' if allgather else 'embs_bc' if broadcast else 'embs_nb' if nonblocking else 'embs');exe.parent.mkdir(parents=True,exist_ok=True)
+    exe=BIN_ROOT/name/mode/('embs_wt' if wait else 'embs_av' if alltoallv else 'embs_at' if alltoall else 'embs_ag' if allgather else 'embs_bc' if broadcast else 'embs_nb' if nonblocking else 'embs');exe.parent.mkdir(parents=True,exist_ok=True)
     run([mpi/'bin/mpicc','-O2','-std=c99',*(['-DSECURE_MPI'] if mode=='secure' else []),*(['-DENABLE_NONBLOCKING'] if nonblocking else []),*(['-DENABLE_BROADCAST'] if broadcast else []),*(['-DENABLE_ALLGATHER'] if allgather else []),*(['-DENABLE_ALLTOALL'] if alltoall else []),*(['-DENABLE_ALLTOALLV'] if alltoallv else []),*(['-DENABLE_WAIT'] if wait else []),ROOT/'src/embs.c','-o',exe],env,log)
     linkage(exe,'libmpi.so',mpi/'lib',env,log)
     if crypto:linkage(exe,b['library'],crypto,env,log)
@@ -71,6 +73,7 @@ def launch(mpi,env,exe,log,test,ranks,n,w,it):
     elif len(row)!=7 or row[:4]!=[test,str(ranks),str(n),str(it)]:raise RuntimeError('unexpected timing marker')
     return row
 def main():
+    global BACKENDS, PROFILE, BIN_ROOT
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('command',choices=['verify','build','run','report','list','profile'])
     p.add_argument('--root',type=pathlib.Path,default=ROOT.parent.parent,help='directory containing 01_Baseline etc.')
@@ -85,10 +88,27 @@ def main():
     p.add_argument('--repetitions',type=int,default=3)
     p.add_argument('--input',type=pathlib.Path,help='result directory for report')
     p.add_argument('--frequency',type=int,default=999,help='profile sampling frequency')
+    p.add_argument('--profile',choices=['current','o3','o3-avx2','o3-avx512'],help='registered optimization profile')
+    p.add_argument('--optimization-root',type=pathlib.Path,default=ROOT.parent/'Encrypted_MPI_Optimization_Lab')
     a=p.parse_args()
+    result_root=ROOT/'results'
+    if a.profile:
+        from installer import PROFILES
+        PROFILE=a.profile
+        lab=a.optimization_root.resolve()
+        try: registry=json.loads((lab/'config'/'installations.json').read_text())
+        except (OSError,ValueError) as e:p.error(str(e))
+        entries=registry.get(a.profile,{})
+        requested=a.backend.split(',')
+        unavailable=[n for n in requested if entries.get(n,{}).get('status')!='PASS']
+        if unavailable:p.error('not verified in profile: '+','.join(unavailable))
+        BACKENDS={n:entries[n] for n in requested}
+        a.root=lab/PROFILES[a.profile][0]
+        BIN_ROOT=lab/'results'/PROFILES[a.profile][0]/'_bin'
+        result_root=lab/'results'/PROFILES[a.profile][0]
     if a.command=='profile':
         from hardware_profile import profile
-        return profile(a,p,ROOT,BACKENDS,build,run,launch)
+        return profile(a,p,ROOT,BACKENDS,build,run,launch,result_root=result_root)
     if a.command=='list':
         catalog=json.loads((ROOT/'config/tests.json').read_text())
         print(f'{"TEST":<16} {"STATUS":<14} DIRECTORY / DESCRIPTION')
@@ -134,7 +154,7 @@ def main():
     if any(n<2 or n%2 or n>len(os.sched_getaffinity(0)) for n in ranks):p.error('ranks must be even and fit current CPU affinity')
     if len(set(names))!=len(names) or len(set(ranks))!=len(ranks):p.error('duplicate backend or rank')
     if a.resume and a.command!='run':p.error('--resume requires run')
-    dest=a.resume.resolve() if a.resume else result_directory(ROOT/'results',a.command,a.test,a.all,ranks,a.max_size)
+    dest=a.resume.resolve() if a.resume else result_directory(result_root,a.command,a.test,a.all,ranks,a.max_size)
     if not a.resume:dest.mkdir(parents=True)
     if not dest.is_dir():p.error('missing resume directory')
     lock=(dest/'.lock').open('a')
@@ -142,6 +162,7 @@ def main():
     except BlockingIOError:p.error('run already active')
     tests=TESTS if a.all else [a.test]
     settings=dict(command=a.command,root=str(a.root.resolve()),backends=names,tests=tests,ranks=ranks,max_size=a.max_size,warmup=a.warmup,iterations=a.iterations,repetitions=a.repetitions)
+    if a.profile:settings['profile']=a.profile;settings['registered_backends']=BACKENDS
     settings['source_sha256']=hashlib.sha256(b''.join((ROOT/x).read_bytes() for x in ('src/embs.c','scripts/embs.py','scripts/campaign.py','config/backends.json','config/tests.json','analysis/report.py'))).hexdigest()
     campaign=Campaign(dest,settings,bool(a.resume))
     print('Results:',dest,flush=True)
