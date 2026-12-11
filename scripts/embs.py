@@ -89,7 +89,7 @@ def main():
     p.add_argument('--input',type=pathlib.Path,help='result directory for report')
     p.add_argument('--frequency',type=int,default=999,help='profile sampling frequency')
     p.add_argument('--profile',choices=['current','o3','o3-avx2','o3-avx512'],help='registered optimization profile')
-    p.add_argument('--optimization-root',type=pathlib.Path,default=ROOT.parent/'Encrypted_MPI_Optimization_Lab')
+    p.add_argument('--optimization-root',type=pathlib.Path,default=ROOT.parent.parent.parent/'Encrypted_MPI_Optimization_Lab')
     a=p.parse_args()
     result_root=ROOT/'results'
     if a.profile:

@@ -224,10 +224,15 @@ def verify(name,base,b):
     (base/'reports'/'mpi_version.txt').write_text(info)
     (base/'reports'/'mpi_wrapper.txt').write_text(embs.run([mpi/'bin/mpicc','-show'],env,log))
     (base/'reports'/'library_linkage.txt').write_text(embs.run(['ldd',mpi/'lib/libmpi.so'],env,log))
-    for mode in (['normal','secure'] if crypto else ['normal']):
-        mpi,env,exe=embs.build(base.parent,name,b,mode,log)
-        for n in (1,64,4096,65536):
-            embs.launch(mpi,env,exe,log,'verify',2,n,0,1)
+    previous_bin_root=embs.BIN_ROOT
+    embs.BIN_ROOT=base/'tests'/'bin'
+    try:
+        for mode in (['normal','secure'] if crypto else ['normal']):
+            mpi,env,exe=embs.build(base.parent,name,b,mode,log)
+            for n in (1,64,4096,65536):
+                embs.launch(mpi,env,exe,log,'verify',2,n,0,1)
+    finally:
+        embs.BIN_ROOT=previous_bin_root
 
 def current_report(name,base,current):
     b=dict(OLD[name]); b['directory']=str((current/b['directory']).resolve())
@@ -269,7 +274,7 @@ def summary(root,registry):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--optimization-root',type=pathlib.Path,default=ROOT.parent/'Encrypted_MPI_Optimization_Lab')
+    p.add_argument('--optimization-root',type=pathlib.Path,default=ROOT.parent.parent.parent/'Encrypted_MPI_Optimization_Lab')
     p.add_argument('--current-root',type=pathlib.Path,default=ROOT.parent.parent)
     p.add_argument('--source-root',type=pathlib.Path,help='local original encrypted-mvapich2-2.3 directory')
     p.add_argument('--baseline-source',type=pathlib.Path,help='local original unmodified MVAPICH2 2.3 source directory')
@@ -291,7 +296,8 @@ def main(argv=None):
         if not registry: print('No registered installations:',root)
         return 0
     if a.report:
-        if not registry: p.error('No installation registry found')
+        if not registry: p.error('No installation registry found; run --install and select Current first')
+        (root/'reports').mkdir(parents=True,exist_ok=True)
         summary(root,registry); print(root/'reports'/'Installation_Summary.csv'); return 0
     if a.profiles is None:
         profiles=select('SELECT COMPILATION PROFILES',list(PROFILES),
@@ -309,7 +315,7 @@ def main(argv=None):
     baseline=(a.baseline_source or current/'01_Baseline'/'sources'/'mvapich2-2.3').expanduser().resolve()
     jobs=a.jobs if a.jobs is not None else int(input('Parallel compilation jobs [40]: ').strip() or '40')
     if not 1<=jobs<=len(os.sched_getaffinity(0)): p.error('Jobs must fit available CPU affinity')
-    if any(root==x or root.is_relative_to(x) or x.is_relative_to(root) for x in (current,original,baseline)):
+    if any(root==x or root.is_relative_to(x) or x.is_relative_to(root) for x in (current,original,baseline,ROOT)):
         p.error('Optimization root must be separate from existing installations and sources')
     print('Root:',root,'\nCurrent:',current,'\nEncrypted source:',original,'\nBaseline source:',baseline)
     for profile in profiles:
